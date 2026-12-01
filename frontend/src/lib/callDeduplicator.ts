@@ -44,11 +44,14 @@ export function deduplicateCallActivities<T extends CallActivityItem>(activities
     const actTime = act.time ? new Date(act.time).getTime() : 0
     const leadKey = act.lead || act.lead_id || (act.text && act.text.includes('Destination:') ? act.text.split('Destination:')[1].split('\n')[0].trim() : act.id)
     const userKey = act.user_id || 'unassigned'
+    const actSid = act.text?.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)?.[1] || null
 
-    // Match if same lead and same user within 10 minutes (600,000ms)
+    // Match if same lead and same user within 10 minutes (unless they carry different CallSIDs)
     const existingIndex = sessions.findIndex(s => {
       const sLead = s.lead || s.lead_id || (s.text && s.text.includes('Destination:') ? s.text.split('Destination:')[1].split('\n')[0].trim() : s.id)
       const sUser = s.user_id || 'unassigned'
+      const sSid = s.text?.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)?.[1] || null
+      if (actSid && sSid && actSid !== sSid) return false
       return sLead === leadKey && sUser === userKey && Math.abs(s._timeMs - actTime) < 10 * 60 * 1000
     })
 

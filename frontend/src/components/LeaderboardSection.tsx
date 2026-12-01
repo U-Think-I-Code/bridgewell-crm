@@ -41,6 +41,14 @@ export default function LeaderboardSection() {
   useEffect(() => {
     fetchLeaderboard()
 
+    // Ensure CallHippo calls across all numbers (including Netherlands +31 etc.) stay synced
+    fetch('/api/callhippo/sync')
+      .then(r => r.json())
+      .then(res => {
+        if (res?.newlyInserted > 0) fetchLeaderboard()
+      })
+      .catch(() => {})
+
     // 1. Supabase Real-time WebSocket channel for instant updates
     const channel = supabase
       .channel(`leaderboard-realtime-${timeframe}`)
@@ -251,8 +259,11 @@ export default function LeaderboardSection() {
     }
   }
 
-  const handleRefresh = () => {
+  const handleRefresh = async () => {
     setRefreshing(true)
+    try {
+      await fetch('/api/callhippo/sync?force=1')
+    } catch {}
     fetchLeaderboard()
   }
 

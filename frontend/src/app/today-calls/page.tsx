@@ -154,6 +154,14 @@ function TodayCallsContent() {
       fetchStages()
       fetchCounselors()
 
+      // Sync any CallHippo calls that missed webhook delivery
+      fetch('/api/callhippo/sync')
+        .then(r => r.json())
+        .then(res => {
+          if (res?.newlyInserted > 0) fetchData()
+        })
+        .catch(() => {})
+
       // Realtime subscription for live calls
       const channel = supabase
         .channel('today-calls-live')
@@ -474,6 +482,19 @@ function TodayCallsContent() {
               }`}
           >
             ✏️ Custom Range
+          </button>
+          <button
+            onClick={async () => {
+              setLoading(true)
+              try {
+                await fetch('/api/callhippo/sync?force=1&days=2')
+              } catch {}
+              await fetchData()
+            }}
+            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50 transition-all cursor-pointer shadow-2xs"
+            title="Pull latest calls directly from CallHippo API"
+          >
+            🔄 Sync CallHippo
           </button>
         </div>
       </header>

@@ -149,10 +149,12 @@ export async function POST(request: NextRequest) {
     const agentEmail = payload.agent_email || payload.user_email || ''
     const agentName = payload.agent_name || payload.user_name || (agentEmail ? agentEmail.split('@')[0] : 'Counselor')
     const callNotes = payload.notes || payload.call_notes || payload.note || ''
+    const callSid = payload.callSid || payload.call_sid || payload.sid || ''
+    const fromNumber = payload.from || payload.caller_id || ''
 
     // Determine normalized outcome for Bridgewell CRM
     // CRITICAL FIX: A call is ONLY 'Connected' if client ACTUALLY answered and spoke (durationSeconds > 0)!
-    // If duration is 0 seconds (0s Not Answered), outcome is strictly 'No Answer' or 'Busy'.
+    // If duration is 0 seconds (0s Not Answered), or voicemail/machine detected, outcome is strictly 'No Answer' or 'Busy'.
     // In SIP/CallHippo, 'completed' merely means call session ended, NEVER that client picked up.
     let outcome = 'No Answer'
     if (
@@ -168,7 +170,10 @@ export async function POST(request: NextRequest) {
       rawStatus.includes('no answer') || 
       rawStatus.includes('missed') || 
       rawStatus.includes('unanswered') ||
-      rawStatus.includes('ring')
+      rawStatus.includes('ring') ||
+      rawStatus.includes('machine') ||
+      rawStatus.includes('voicemail') ||
+      rawStatus.includes('answering')
     ) {
       outcome = 'No Answer'
     } else if (rawStatus.includes('callback') || rawStatus.includes('call back')) {
@@ -267,9 +272,11 @@ export async function POST(request: NextRequest) {
           `• Call Duration: ${formatCallDuration(durationSeconds)}`,
           `• Outcome: ${outcome}`,
           `• Direction: ${direction}`,
+          fromNumber ? `• Line: ${fromNumber}` : null,
           `• Agent: ${agentName}${agentEmail ? ` (${agentEmail})` : ''}`,
           callNotes ? `• Notes: ${callNotes}` : null,
           recordingUrl ? `• Recording: ${recordingUrl}` : null,
+          callSid ? `• CallSID: ${callSid}` : null,
         ].filter(Boolean).join('\n')
 
         // De-duplicate if webhook sends multiple events (e.g. answered + completed) for the same unmatched destination
@@ -314,9 +321,11 @@ export async function POST(request: NextRequest) {
       `• Call Duration: ${formatCallDuration(durationSeconds)}`,
       `• Outcome: ${outcome}`,
       `• Direction: ${direction}`,
+      fromNumber ? `• Line: ${fromNumber}` : null,
       `• Agent: ${agentName}${agentEmail ? ` (${agentEmail})` : ''}`,
       callNotes ? `• Notes: ${callNotes}` : null,
       recordingUrl ? `• Recording: ${recordingUrl}` : null,
+      callSid ? `• CallSID: ${callSid}` : null,
     ].filter(Boolean).join('\n')
 
     // Check if an in-progress or recent call activity already exists for this lead within last 15 minutes

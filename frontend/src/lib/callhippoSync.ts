@@ -1,0 +1,523 @@
+import { supabase } from './supabase'
+
+export interface CallHippoSyncResult {
+  success: boolean
+  skippedCooldown?: boolean
+  totalFetched: number
+  alreadySynced: number
+  newlyInserted: number
+  unmatchedCount: number
+  harrySyncedCount: number
+  errors: string[]
+}
+
+let lastSyncTimestampMs = 0
+let inFlightSyncPromise: Promise<CallHippoSyncResult> | null = null
+const SYNC_COOLDOWN_MS = 45 * 1000 // 45s server cooldown to prevent redundant API/DB load
+
+function formatDateYYYYMMDD_IST(date: Date): string {
+  // Format date in Asia/Kolkata (YYYY/MM/DD) as expected by CallHippo activityfeed API
+  const istStr = date.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) // YYYY-MM-DD
+  return istStr.replace(/-/g, '/')
+}
+
+function formatCallDuration(seconds: number): string {
+  if (!seconds || seconds <= 0) return '0s (Not Answered)'
+  const mins = Math.floor(seconds / 60)
+  const secs = Math.floor(seconds % 60)
+  if (mins === 0) return `${secs}s`
+  if (secs === 0) return `${mins}m`
+  return `${mins}m ${secs}s`
+}
+
+function parseDurationHMS(hms?: string | null): number {
+  if (!hms || typeof hms !== 'string') return 0
+  const parts = hms.trim().split(':').map(n => parseInt(n, 10))
+  if (parts.some(isNaN)) return 0
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2]
+  if (parts.length === 2) return parts[0] * 60 + parts[1]
+  return parts[0] || 0
+}
+
+function parseCallTimestamp(c: any): Date {
+  if (c.callHangupTime) {
+    const d = new Date(c.callHangupTime)
+    if (!isNaN(d.getTime())) return d
+  }
+  if (c.callAnswerTime) {
+    const d = new Date(c.callAnswerTime)
+    if (!isNaN(d.getTime())) return d
+  }
+  if (c.date && c.time) {
+    const d = new Date(`${c.date} ${c.time} GMT+0530`)
+    if (!isNaN(d.getTime())) return d
+  }
+  return new Date()
+}
+
+function mapCallHippoOutcome(rawStatus: string, talkSeconds: number): string {
+  const s = (rawStatus || '').toLowerCase().trim()
+  if (
+    s.includes('busy') ||
+    s.includes('rejected') ||
+    s.includes('declined') ||
+    s.includes('failed') ||
+    s.includes('cancelled')
+  ) {
+    return 'Busy'
+  }
+  if (
+    s.includes('no-answer') ||
+    s.includes('no answer') ||
+    s.includes('missed') ||
+    s.includes('unanswered') ||
+    s.includes('ring') ||
+    s.includes('machine') ||
+    s.includes('voicemail') ||
+    s.includes('answering')
+  ) {
+    return 'No Answer'
+  }
+  if (s.includes('callback') || s.includes('call back')) {
+    return 'Call back'
+  }
+  if (talkSeconds > 0 && (s.includes('complete') || s.includes('answer') || s === '')) {
+    return 'Connected'
+  }
+  return 'No Answer'
+}
+
+function getLast10Variants(rawPhone: string): string[] {
+  const digitsOnly = (rawPhone || '').replace(/\D/g, '')
+  if (!digitsOnly) return []
+  const noTrunk = digitsOnly
+    .replace(/^440/, '44')
+    .replace(/^910/, '91')
+    .replace(/^10/, '1')
+  const l1 = digitsOnly.slice(-10)
+  const l2 = noTrunk.slice(-10)
+  const out: string[] = []
+  if (l1.length >= 7) out.push(l1)
+  if (l2.length >= 7 && l2 !== l1) out.push(l2)
+  return out
+}
+
+/**
+ * Fetches recent calls from CallHippo's REST API (/v1/activityfeed) and backfills
+ * any calls missing from CRM `activities` (e.g. when CallHippo webhooks fail to fire
+ * for specific virtual numbers like Netherlands +31 lines).
+ */
+export async function syncCallHippoCalls(options?: {
+  force?: boolean
+  daysBack?: number
+}): Promise<CallHippoSyncResult> {
+  const force = !!options?.force
+  const nowMs = Date.now()
+
+  if (!force && nowMs - lastSyncTimestampMs < SYNC_COOLDOWN_MS) {
+    return {
+      success: true,
+      skippedCooldown: true,
+      totalFetched: 0,
+      alreadySynced: 0,
+      newlyInserted: 0,
+      unmatchedCount: 0,
+      harrySyncedCount: 0,
+      errors: [],
+    }
+  }
+
+  if (inFlightSyncPromise) {
+    return inFlightSyncPromise
+  }
+
+  inFlightSyncPromise = (async (): Promise<CallHippoSyncResult> => {
+    const errors: string[] = []
+    let totalFetched = 0
+    let alreadySynced = 0
+    let newlyInserted = 0
+    let unmatchedCount = 0
+    let harrySyncedCount = 0
+
+    try {
+      const apiToken =
+        process.env.CALLHIPPO_API_TOKEN ||
+        process.env.NEXT_PUBLIC_CALLHIPPO_API_TOKEN ||
+        ''
+
+      if (!apiToken) {
+        return {
+          success: false,
+          totalFetched: 0,
+          alreadySynced: 0,
+          newlyInserted: 0,
+          unmatchedCount: 0,
+          harrySyncedCount: 0,
+          errors: ['Missing CALLHIPPO_API_TOKEN environment variable'],
+        }
+      }
+
+      const daysBack = Math.max(1, Math.min(7, options?.daysBack ?? 1))
+      const startDateObj = new Date(nowMs - daysBack * 24 * 60 * 60 * 1000)
+      const endDateObj = new Date(nowMs + 24 * 60 * 60 * 1000)
+
+      const startDate = formatDateYYYYMMDD_IST(startDateObj)
+      const endDate = formatDateYYYYMMDD_IST(endDateObj)
+
+      // 1. Fetch CallHippo call logs across pages
+      const allCallLogs: any[] = []
+      for (let skip = 0; skip < 500; skip += 100) {
+        const res = await fetch('https://web.callhippo.com/v1/activityfeed', {
+          method: 'POST',
+          headers: {
+            apiToken,
+            'Content-Type': 'application/json',
+            accept: 'application/json',
+          },
+          body: JSON.stringify({
+            skip,
+            limit: 100,
+            startDate,
+            endDate,
+            apiToken,
+          }),
+          cache: 'no-store',
+        })
+
+        if (!res.ok) {
+          errors.push(`CallHippo API returned ${res.status}`)
+          break
+        }
+
+        const json = await res.json()
+        const logs = json?.data?.callLogs || []
+        allCallLogs.push(...logs)
+        if (logs.length < 100) break
+      }
+
+      totalFetched = allCallLogs.length
+      if (totalFetched === 0) {
+        lastSyncTimestampMs = Date.now()
+        return {
+          success: true,
+          totalFetched: 0,
+          alreadySynced: 0,
+          newlyInserted: 0,
+          unmatchedCount: 0,
+          harrySyncedCount: 0,
+          errors,
+        }
+      }
+
+      // 2. Load CRM users to accurately attribute each call to its actual callerEmail
+      const { data: usersData } = await supabase
+        .from('users')
+        .select('id, name, email, role')
+
+      const emailToUserId = new Map<string, string>()
+      const nameToUserId = new Map<string, string>()
+      ;(usersData || []).forEach(u => {
+        if (u.email) emailToUserId.set(u.email.toLowerCase().trim(), u.id)
+        if (u.name) nameToUserId.set(u.name.toLowerCase().trim(), u.id)
+      })
+
+      // 3. Batch-lookup matching leads by last-10 phone digits
+      const allVariants = new Set<string>()
+      for (const c of allCallLogs) {
+        const remotePhone = c.callType === 'Incoming' ? c.from : c.to
+        getLast10Variants(remotePhone).forEach(v => allVariants.add(v))
+      }
+
+      const variantList = Array.from(allVariants)
+      const matchedLeadsList: any[] = []
+      for (let i = 0; i < variantList.length; i += 25) {
+        const chunk = variantList.slice(i, i + 25)
+        const orExpr = chunk.map(v => `phone.ilike.%${v}%`).join(',')
+        const { data: leadsChunk } = await supabase
+          .from('leads')
+          .select('id, name, phone, attempts, stage, priority, owner_id, metadata')
+          .or(orExpr)
+        if (leadsChunk) matchedLeadsList.push(...leadsChunk)
+      }
+
+      const phoneVariantToLead = new Map<string, any>()
+      for (const l of matchedLeadsList) {
+        getLast10Variants(l.phone || '').forEach(v => {
+          if (!phoneVariantToLead.has(v)) {
+            phoneVariantToLead.set(v, l)
+          }
+        })
+      }
+
+      // 4. Load recent call activities in window to strictly prevent duplicates
+      const actsSinceIso = new Date(nowMs - (daysBack + 1) * 24 * 60 * 60 * 1000).toISOString()
+      const { data: existingActs } = await supabase
+        .from('activities')
+        .select('id, lead, user_id, outcome, text, time')
+        .eq('type', 'call')
+        .gte('time', actsSinceIso)
+        .limit(2000)
+
+      const existingSids = new Set<string>()
+      const actsByLead = new Map<string, Array<{ id: string; user_id: string | null; timeMs: number; text: string }>>()
+      const unmatchedActs: Array<{ id: string; user_id: string | null; timeMs: number; text: string }> = []
+
+      for (const act of existingActs || []) {
+        const sidMatch = (act.text || '').match(/CallSID:\s*([A-Za-z0-9_-]+)/i)
+        if (sidMatch?.[1]) existingSids.add(sidMatch[1])
+
+        const entry = {
+          id: act.id,
+          user_id: act.user_id || null,
+          timeMs: act.time ? new Date(act.time).getTime() : 0,
+          text: act.text || '',
+        }
+
+        if (act.lead) {
+          if (!actsByLead.has(act.lead)) actsByLead.set(act.lead, [])
+          actsByLead.get(act.lead)!.push(entry)
+        } else {
+          unmatchedActs.push(entry)
+        }
+      }
+
+      // 5. Process calls oldest -> newest so lead `attempts` & `last_call_at` progress chronologically
+      const chronological = [...allCallLogs].sort(
+        (a, b) => parseCallTimestamp(a).getTime() - parseCallTimestamp(b).getTime()
+      )
+
+      const leadMutationState = new Map<string, any>()
+
+      for (const c of chronological) {
+        const rawStatus = String(c.callStatus || '').trim()
+        const statusLower = rawStatus.toLowerCase()
+        // Skip active/in-progress calls without hangup status
+        if (!c.callHangupTime && (!rawStatus || statusLower.includes('progress') || statusLower === 'ringing')) {
+          continue
+        }
+
+        const callSid = String(c.callSid || c._id || '').trim()
+        if (callSid && existingSids.has(callSid)) {
+          alreadySynced++
+          continue
+        }
+
+        const remotePhone = c.callType === 'Incoming' ? (c.from || c.to || '') : (c.to || c.from || '')
+        const variants = getLast10Variants(remotePhone)
+        if (variants.length === 0) continue
+
+        let matchedLead: any = null
+        for (const v of variants) {
+          if (phoneVariantToLead.has(v)) {
+            matchedLead = phoneVariantToLead.get(v)
+            break
+          }
+        }
+        if (matchedLead && leadMutationState.has(matchedLead.id)) {
+          matchedLead = leadMutationState.get(matchedLead.id)
+        }
+
+        // Identify caller accurately via CallHippo callerEmail -> CRM user
+        const callerEmail = (c.callerEmail || '').toLowerCase().trim()
+        const callerName = (c.caller || '').trim() || (callerEmail ? callerEmail.split('@')[0] : 'Counselor')
+        let counselorUserId: string | null = null
+
+        if (callerEmail && emailToUserId.has(callerEmail)) {
+          counselorUserId = emailToUserId.get(callerEmail)!
+        } else if (callerName) {
+          const lowerName = callerName.toLowerCase()
+          if (nameToUserId.has(lowerName)) {
+            counselorUserId = nameToUserId.get(lowerName)!
+          } else {
+            const firstToken = lowerName.split(' ')[0]
+            if (firstToken && nameToUserId.has(firstToken)) {
+              counselorUserId = nameToUserId.get(firstToken)!
+            }
+          }
+        }
+
+        if (!counselorUserId && matchedLead?.owner_id) {
+          counselorUserId = matchedLead.owner_id
+        }
+
+        // Skip external CallHippo lines/users calling non-CRM numbers (e.g. separate accounts)
+        if (!matchedLead && !counselorUserId) {
+          continue
+        }
+
+        const callDate = parseCallTimestamp(c)
+        const callTimeMs = callDate.getTime()
+        const callIso = callDate.toISOString()
+
+        const rawTalkSeconds = parseDurationHMS(c.callDuration)
+        const isMachine = statusLower.includes('machine') || statusLower.includes('voicemail')
+        const talkSeconds = isMachine ? 0 : rawTalkSeconds
+        const outcome = mapCallHippoOutcome(rawStatus, talkSeconds)
+
+        // Check for existing activity already logged by webhook/timer within +-6 minutes
+        // (Only match activities that do NOT already carry a different CallSID)
+        const DEDUPE_WINDOW_MS = 6 * 60 * 1000
+        const hasDifferentCallSid = (text: string) => {
+          const m = text.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)
+          return Boolean(m?.[1] && callSid && m[1] !== callSid)
+        }
+
+        if (matchedLead) {
+          const leadActs = actsByLead.get(matchedLead.id) || []
+          const duplicateAct = leadActs.find(a => {
+            if (hasDifferentCallSid(a.text)) return false
+            if (Math.abs(a.timeMs - callTimeMs) > DEDUPE_WINDOW_MS) return false
+            // Match if same counselor OR generic webhook/timer activity
+            if (counselorUserId && a.user_id === counselorUserId) return true
+            if (!a.user_id || a.text.includes('Agent: Counselor')) return true
+            return false
+          })
+
+          if (duplicateAct) {
+            alreadySynced++
+            continue
+          }
+        } else {
+          const dupUnmatched = unmatchedActs.find(
+            a =>
+              !hasDifferentCallSid(a.text) &&
+              Math.abs(a.timeMs - callTimeMs) <= DEDUPE_WINDOW_MS &&
+              a.user_id === counselorUserId &&
+              a.text.includes(remotePhone)
+          )
+          if (dupUnmatched) {
+            alreadySynced++
+            continue
+          }
+          unmatchedCount++
+        }
+
+        const durationDisplay = isMachine
+          ? `0s (Voicemail / Machine${rawTalkSeconds > 0 ? ` ${rawTalkSeconds}s` : ''})`
+          : formatCallDuration(talkSeconds)
+
+        const activityText = [
+          `🎙️ CallHippo Call Logged (${outcome})`,
+          !matchedLead ? `• Destination: ${remotePhone}` : null,
+          `• Call Duration: ${durationDisplay}`,
+          `• Outcome: ${outcome}`,
+          `• Direction: ${c.callType === 'Incoming' ? 'Inbound' : 'Outbound'}`,
+          `• Line: ${c.from || ''}${c.fromName ? ` (${c.fromName})` : ''}`,
+          `• Agent: ${callerName}${callerEmail ? ` (${callerEmail})` : ''}`,
+          c.callNotes ? `• Notes: ${c.callNotes}` : null,
+          c.recordingUrl ? `• Recording: ${c.recordingUrl}` : null,
+          callSid ? `• CallSID: ${callSid}` : null,
+        ]
+          .filter(Boolean)
+          .join('\n')
+
+        const { data: insertedAct, error: insErr } = await supabase
+          .from('activities')
+          .insert([
+            {
+              lead: matchedLead ? matchedLead.id : null,
+              user_id: counselorUserId,
+              type: 'call',
+              outcome,
+              text: activityText,
+              time: callIso,
+            },
+          ])
+          .select('id')
+          .single()
+
+        if (insErr) {
+          errors.push(`Insert activity error (${remotePhone}): ${insErr.message}`)
+          continue
+        }
+
+        newlyInserted++
+        if (callerEmail.includes('harry')) harrySyncedCount++
+        if (callSid) existingSids.add(callSid)
+
+        if (matchedLead) {
+          if (!actsByLead.has(matchedLead.id)) actsByLead.set(matchedLead.id, [])
+          actsByLead.get(matchedLead.id)!.push({
+            id: insertedAct?.id || callSid,
+            user_id: counselorUserId,
+            timeMs: callTimeMs,
+            text: activityText,
+          })
+
+          // Safely update lead stats without overwriting newer manual calls or manual stage progress
+          const newAttempts = (matchedLead.attempts || 0) + 1
+          const prevLastCallMs = matchedLead.metadata?.last_call_at
+            ? new Date(matchedLead.metadata.last_call_at).getTime()
+            : 0
+
+          const updatePayload: Record<string, any> = {
+            attempts: newAttempts,
+          }
+
+          if (callTimeMs >= prevLastCallMs) {
+            updatePayload.last_call_outcome = outcome
+            updatePayload.metadata = {
+              ...(matchedLead.metadata || {}),
+              last_call_at: callIso,
+              last_call_outcome: outcome,
+              last_call_duration: durationDisplay,
+            }
+          }
+
+          // Only auto-advance stage if lead is still untouched ('New' / 'Attempted contact')
+          // so counselor's manual stage choices (like 'Not connected' or 'Ringing') are respected
+          if (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact') {
+            if (outcome === 'Connected' && talkSeconds > 0) {
+              updatePayload.stage = 'Connect 1'
+            } else if (outcome === 'No Answer') {
+              updatePayload.stage = 'Ringing'
+            } else if (outcome === 'Call back') {
+              updatePayload.stage = 'Call back'
+            }
+          }
+
+          await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
+
+          leadMutationState.set(matchedLead.id, {
+            ...matchedLead,
+            ...updatePayload,
+            metadata: updatePayload.metadata || matchedLead.metadata,
+          })
+        } else {
+          unmatchedActs.push({
+            id: insertedAct?.id || callSid,
+            user_id: counselorUserId,
+            timeMs: callTimeMs,
+            text: activityText,
+          })
+        }
+      }
+
+      lastSyncTimestampMs = Date.now()
+      return {
+        success: true,
+        totalFetched,
+        alreadySynced,
+        newlyInserted,
+        unmatchedCount,
+        harrySyncedCount,
+        errors,
+      }
+    } catch (err: any) {
+      errors.push(err?.message || 'Unknown sync failure')
+      return {
+        success: false,
+        totalFetched,
+        alreadySynced,
+        newlyInserted,
+        unmatchedCount,
+        harrySyncedCount,
+        errors,
+      }
+    } finally {
+      inFlightSyncPromise = null
+    }
+  })()
+
+  return inFlightSyncPromise
+}

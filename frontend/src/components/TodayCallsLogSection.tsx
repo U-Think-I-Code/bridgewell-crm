@@ -206,6 +206,14 @@ export default function TodayCallsLogSection({ currentUser }: TodayCallsLogSecti
   useEffect(() => {
     fetchTodayCalls()
 
+    // Background CallHippo REST API backfill (recovers any calls missed by CallHippo webhooks, e.g. new numbers)
+    fetch('/api/callhippo/sync')
+      .then(r => r.json())
+      .then(res => {
+        if (res?.newlyInserted > 0) fetchTodayCalls()
+      })
+      .catch(() => {})
+
     // Realtime channel for live calling feed
     const channel = supabase
       .channel('today-calls-live-feed')
@@ -346,10 +354,16 @@ export default function TodayCallsLogSection({ currentUser }: TodayCallsLogSecti
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => fetchTodayCalls()}
+            onClick={async () => {
+              setRefreshing(true)
+              try {
+                await fetch('/api/callhippo/sync?force=1')
+              } catch {}
+              await fetchTodayCalls()
+            }}
             disabled={refreshing}
             className="px-3 py-1.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
-            title="Refresh calling feed"
+            title="Sync CallHippo logs & refresh calling feed"
           >
             <RotateCcw size={12} className={refreshing ? 'animate-spin text-blue-600' : ''} />
             <span>{refreshing ? 'Syncing...' : 'Refresh'}</span>
