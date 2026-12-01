@@ -6,6 +6,7 @@ export interface CallHippoSyncResult {
   totalFetched: number
   alreadySynced: number
   newlyInserted: number
+  updatedExisting: number
   unmatchedCount: number
   harrySyncedCount: number
   errors: string[]
@@ -13,7 +14,7 @@ export interface CallHippoSyncResult {
 
 let lastSyncTimestampMs = 0
 let inFlightSyncPromise: Promise<CallHippoSyncResult> | null = null
-const SYNC_COOLDOWN_MS = 45 * 1000 // 45s server cooldown to prevent redundant API/DB load
+const SYNC_COOLDOWN_MS = 20 * 1000 // 20s server cooldown for live sync without redundant API/DB load
 
 function formatDateYYYYMMDD_IST(date: Date): string {
   // Format date in Asia/Kolkata (YYYY/MM/DD) as expected by CallHippo activityfeed API
@@ -121,6 +122,7 @@ export async function syncCallHippoCalls(options?: {
       totalFetched: 0,
       alreadySynced: 0,
       newlyInserted: 0,
+      updatedExisting: 0,
       unmatchedCount: 0,
       harrySyncedCount: 0,
       errors: [],
@@ -136,6 +138,7 @@ export async function syncCallHippoCalls(options?: {
     let totalFetched = 0
     let alreadySynced = 0
     let newlyInserted = 0
+    let updatedExisting = 0
     let unmatchedCount = 0
     let harrySyncedCount = 0
 
@@ -151,6 +154,7 @@ export async function syncCallHippoCalls(options?: {
           totalFetched: 0,
           alreadySynced: 0,
           newlyInserted: 0,
+          updatedExisting: 0,
           unmatchedCount: 0,
           harrySyncedCount: 0,
           errors: ['Missing CALLHIPPO_API_TOKEN environment variable'],
@@ -203,6 +207,7 @@ export async function syncCallHippoCalls(options?: {
           totalFetched: 0,
           alreadySynced: 0,
           newlyInserted: 0,
+          updatedExisting: 0,
           unmatchedCount: 0,
           harrySyncedCount: 0,
           errors,
@@ -354,44 +359,7 @@ export async function syncCallHippoCalls(options?: {
         const talkSeconds = isMachine ? 0 : rawTalkSeconds
         const outcome = mapCallHippoOutcome(rawStatus, talkSeconds)
 
-        // Check for existing activity already logged by webhook/timer within +-6 minutes
-        // (Only match activities that do NOT already carry a different CallSID)
-        const DEDUPE_WINDOW_MS = 6 * 60 * 1000
-        const hasDifferentCallSid = (text: string) => {
-          const m = text.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)
-          return Boolean(m?.[1] && callSid && m[1] !== callSid)
-        }
-
-        if (matchedLead) {
-          const leadActs = actsByLead.get(matchedLead.id) || []
-          const duplicateAct = leadActs.find(a => {
-            if (hasDifferentCallSid(a.text)) return false
-            if (Math.abs(a.timeMs - callTimeMs) > DEDUPE_WINDOW_MS) return false
-            // Match if same counselor OR generic webhook/timer activity
-            if (counselorUserId && a.user_id === counselorUserId) return true
-            if (!a.user_id || a.text.includes('Agent: Counselor')) return true
-            return false
-          })
-
-          if (duplicateAct) {
-            alreadySynced++
-            continue
-          }
-        } else {
-          const dupUnmatched = unmatchedActs.find(
-            a =>
-              !hasDifferentCallSid(a.text) &&
-              Math.abs(a.timeMs - callTimeMs) <= DEDUPE_WINDOW_MS &&
-              a.user_id === counselorUserId &&
-              a.text.includes(remotePhone)
-          )
-          if (dupUnmatched) {
-            alreadySynced++
-            continue
-          }
-          unmatchedCount++
-        }
-
+        // Build rich CallHippo activity text upfront so legacy webhook/timer rows can also be upgraded with CallSID
         const durationDisplay = isMachine
           ? `0s (Voicemail / Machine${rawTalkSeconds > 0 ? ` ${rawTalkSeconds}s` : ''})`
           : formatCallDuration(talkSeconds)
@@ -410,6 +378,79 @@ export async function syncCallHippoCalls(options?: {
         ]
           .filter(Boolean)
           .join('\n')
+
+        // Check for existing activity already logged by webhook/timer within +-6 minutes
+        // (Only match activities that do NOT already carry a different CallSID)
+        const DEDUPE_WINDOW_MS = 6 * 60 * 1000
+        const extractSid = (text: string) => text.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)?.[1] || null
+
+        if (matchedLead) {
+          const leadActs = actsByLead.get(matchedLead.id) || []
+          const candidates = leadActs.filter(a => {
+            const aSid = extractSid(a.text)
+            if (aSid && callSid && aSid !== callSid) return false
+            if (Math.abs(a.timeMs - callTimeMs) > DEDUPE_WINDOW_MS) return false
+            if (counselorUserId && a.user_id === counselorUserId) return true
+            if (!a.user_id || a.text.includes('Agent: Counselor')) return true
+            return false
+          })
+
+          // Prefer upgrading an existing CallHippo webhook/timer record lacking CallSID
+          const duplicateAct =
+            candidates.find(a => a.text.includes('CallHippo')) || candidates[0]
+
+          if (duplicateAct) {
+            const existingSid = extractSid(duplicateAct.text)
+            if (!existingSid && callSid) {
+              await supabase
+                .from('activities')
+                .update({
+                  outcome,
+                  text: activityText,
+                  user_id: counselorUserId || duplicateAct.user_id,
+                  time: callIso,
+                })
+                .eq('id', duplicateAct.id)
+              duplicateAct.text = activityText
+              duplicateAct.user_id = counselorUserId || duplicateAct.user_id
+              existingSids.add(callSid)
+              updatedExisting++
+            } else {
+              alreadySynced++
+            }
+            continue
+          }
+        } else {
+          const dupUnmatched = unmatchedActs.find(a => {
+            const aSid = extractSid(a.text)
+            if (aSid && callSid && aSid !== callSid) return false
+            return (
+              Math.abs(a.timeMs - callTimeMs) <= DEDUPE_WINDOW_MS &&
+              a.user_id === counselorUserId &&
+              a.text.includes(remotePhone)
+            )
+          })
+          if (dupUnmatched) {
+            const existingSid = extractSid(dupUnmatched.text)
+            if (!existingSid && callSid) {
+              await supabase
+                .from('activities')
+                .update({
+                  outcome,
+                  text: activityText,
+                  time: callIso,
+                })
+                .eq('id', dupUnmatched.id)
+              dupUnmatched.text = activityText
+              existingSids.add(callSid)
+              updatedExisting++
+            } else {
+              alreadySynced++
+            }
+            continue
+          }
+          unmatchedCount++
+        }
 
         const { data: insertedAct, error: insErr } = await supabase
           .from('activities')
@@ -499,6 +540,7 @@ export async function syncCallHippoCalls(options?: {
         totalFetched,
         alreadySynced,
         newlyInserted,
+        updatedExisting,
         unmatchedCount,
         harrySyncedCount,
         errors,
@@ -510,6 +552,7 @@ export async function syncCallHippoCalls(options?: {
         totalFetched,
         alreadySynced,
         newlyInserted,
+        updatedExisting,
         unmatchedCount,
         harrySyncedCount,
         errors,

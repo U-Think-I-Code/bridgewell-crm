@@ -27,8 +27,16 @@ export interface CallActivityItem {
 export function deduplicateCallActivities<T extends CallActivityItem>(activities: T[]): T[] {
   if (!activities || activities.length === 0) return []
 
-  // Filter only call activities
-  const callActs = activities.filter(a => a.type?.toLowerCase() === 'call')
+  const nowMs = Date.now()
+  // Filter only valid call activities (drop abandoned click-to-call "Calling" ghost entries > 3 mins old)
+  const callActs = activities.filter(a => {
+    if (a.type?.toLowerCase() !== 'call') return false
+    const actMs = a.time ? new Date(a.time).getTime() : 0
+    const isAbandonedCalling =
+      (a.outcome === 'Calling' || a.outcome === 'In Progress') &&
+      nowMs - actMs > 3 * 60 * 1000
+    return !isAbandonedCalling
+  })
   if (callActs.length === 0) return []
 
   // Sort chronologically (oldest to newest)
@@ -46,13 +54,13 @@ export function deduplicateCallActivities<T extends CallActivityItem>(activities
     const userKey = act.user_id || 'unassigned'
     const actSid = act.text?.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)?.[1] || null
 
-    // Match if same lead and same user within 10 minutes (unless they carry different CallSIDs)
+    // Match if same lead and same user within 2 minutes (unless they carry different CallSIDs)
     const existingIndex = sessions.findIndex(s => {
       const sLead = s.lead || s.lead_id || (s.text && s.text.includes('Destination:') ? s.text.split('Destination:')[1].split('\n')[0].trim() : s.id)
       const sUser = s.user_id || 'unassigned'
       const sSid = s.text?.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)?.[1] || null
       if (actSid && sSid && actSid !== sSid) return false
-      return sLead === leadKey && sUser === userKey && Math.abs(s._timeMs - actTime) < 10 * 60 * 1000
+      return sLead === leadKey && sUser === userKey && Math.abs(s._timeMs - actTime) < 2 * 60 * 1000
     })
 
     if (existingIndex === -1) {

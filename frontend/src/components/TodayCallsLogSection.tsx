@@ -206,13 +206,17 @@ export default function TodayCallsLogSection({ currentUser }: TodayCallsLogSecti
   useEffect(() => {
     fetchTodayCalls()
 
-    // Background CallHippo REST API backfill (recovers any calls missed by CallHippo webhooks, e.g. new numbers)
-    fetch('/api/callhippo/sync')
-      .then(r => r.json())
-      .then(res => {
-        if (res?.newlyInserted > 0) fetchTodayCalls()
-      })
-      .catch(() => {})
+    const triggerCallHippoSync = () => {
+      fetch('/api/callhippo/sync')
+        .then(r => r.json())
+        .then(res => {
+          if (res?.newlyInserted > 0 || res?.updatedExisting > 0) fetchTodayCalls()
+        })
+        .catch(() => {})
+    }
+
+    // Background CallHippo REST API backfill on mount & live poll
+    triggerCallHippoSync()
 
     // Realtime channel for live calling feed
     const channel = supabase
@@ -225,8 +229,11 @@ export default function TodayCallsLogSection({ currentUser }: TodayCallsLogSecti
       })
       .subscribe()
 
-    // 15-second heartbeat poll to keep relative times fresh
-    const interval = setInterval(fetchTodayCalls, 15000)
+    // 20-second heartbeat poll + CallHippo sync
+    const interval = setInterval(() => {
+      triggerCallHippoSync()
+      fetchTodayCalls()
+    }, 20000)
 
     return () => {
       supabase.removeChannel(channel)

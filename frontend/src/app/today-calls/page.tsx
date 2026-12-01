@@ -29,6 +29,7 @@ import { useCallHippoLine } from '@/lib/dialer'
 import { formatCountryBadge } from '@/lib/countryHelper'
 import { getLeadServiceType, ServiceTrack } from '@/lib/leadTypeHelper'
 import { isCounselor, isTeamLeader, isManager, parseUserTeamMeta, canManageLeads } from '@/lib/teamHelper'
+import { deduplicateCallActivities } from '@/lib/callDeduplicator'
 
 interface CallRow {
   activityId: string
@@ -154,13 +155,16 @@ function TodayCallsContent() {
       fetchStages()
       fetchCounselors()
 
-      // Sync any CallHippo calls that missed webhook delivery
-      fetch('/api/callhippo/sync')
-        .then(r => r.json())
-        .then(res => {
-          if (res?.newlyInserted > 0) fetchData()
-        })
-        .catch(() => {})
+      // Sync any CallHippo calls that missed webhook delivery (both on mount and every 20s poll)
+      const triggerSync = () => {
+        fetch('/api/callhippo/sync')
+          .then(r => r.json())
+          .then(res => {
+            if (res?.newlyInserted > 0 || res?.updatedExisting > 0) fetchData()
+          })
+          .catch(() => {})
+      }
+      triggerSync()
 
       // Realtime subscription for live calls
       const channel = supabase
@@ -173,8 +177,11 @@ function TodayCallsContent() {
         })
         .subscribe()
 
+      const pollInterval = setInterval(triggerSync, 20000)
+
       return () => {
         supabase.removeChannel(channel)
+        clearInterval(pollInterval)
       }
     }
   }, [user])
@@ -237,30 +244,27 @@ function TodayCallsContent() {
     return true
   }, [dateRange, customStart, customEnd, startOfToday, endOfToday, startOfYesterday, endOfYesterday])
 
-  // Build unique lead call list (de-duplicated per lead in the selected date range, keeping the latest call)
+  // Build call list matching CallHippo & Leaderboard exact counts (all real calls, including repeat calls)
   const calledRows = useMemo(() => {
-    // LeadId -> CallRow
-    const leadRowMap = new Map<string, CallRow>()
-
-    for (let i = 0; i < activities.length; i++) {
-      const act = activities[i]
-      if (!act.lead || !act.time) continue
-
-      // Date Range Filter
-      if (!matchesDateRange(act.time)) continue
-
-      // Counselor Scoping for Manager/TL
+    const scopedActs = activities.filter(act => {
+      if (!act.lead || !act.time) return false
+      if (!matchesDateRange(act.time)) return false
       if (!isCounselor(user) && selectedCounselor !== 'ALL') {
-        if (act.user_id !== selectedCounselor) continue
+        if (act.user_id !== selectedCounselor) return false
       }
+      return true
+    })
 
-      // If we already have a newer call for this lead in the chosen range, skip
-      if (leadRowMap.has(act.lead)) continue
+    // De-duplicate multi-event logs into exact real CallHippo call sessions
+    const dedupedActs = deduplicateCallActivities(
+      scopedActs.map(a => ({ ...a, type: a.type || 'call' }))
+    )
 
+    const list: CallRow[] = dedupedActs.map(act => {
       const lead = leadsMap.get(act.lead)
       const service = lead ? getLeadServiceType(lead) : 'study_abroad'
 
-      leadRowMap.set(act.lead, {
+      return {
         activityId: act.id,
         leadId: act.lead,
         leadName: lead?.name || 'Unknown Student',
@@ -278,11 +282,9 @@ function TodayCallsContent() {
         counselorId: act.user_id,
         counselorName: act.user_id ? counselorMap.get(act.user_id) : undefined,
         serviceTrack: service as any
-      })
-    }
+      }
+    })
 
-    // Convert to array sorted by callTime descending (newest first)
-    const list = Array.from(leadRowMap.values())
     return list.sort((a, b) => new Date(b.callTime).getTime() - new Date(a.callTime).getTime())
   }, [activities, leadsMap, matchesDateRange, selectedCounselor, user, counselorMap])
 
@@ -294,8 +296,10 @@ function TodayCallsContent() {
     let notConnected = 0
     let noAnswer = 0
     let busy = 0
+    const uniqueLeadIds = new Set<string>()
 
     calledRows.forEach(r => {
+      if (r.leadId) uniqueLeadIds.add(r.leadId)
       const o = (r.callOutcome || '').toLowerCase()
       if (o === 'connected') connected++
       else if (o === 'ringing') ringing++
@@ -307,6 +311,7 @@ function TodayCallsContent() {
 
     return {
       total: calledRows.length,
+      uniqueStudents: uniqueLeadIds.size,
       connected,
       ringing,
       callback,
@@ -436,7 +441,7 @@ function TodayCallsContent() {
             </span>
 
             <span className="text-xs bg-gray-100 text-gray-700 font-bold px-2.5 py-0.5 rounded-full border border-gray-200">
-              {filteredRows.length} Leads Dialed
+              {filteredRows.length} Calls
             </span>
           </div>
 
@@ -526,8 +531,11 @@ function TodayCallsContent() {
       {/* Overview Metric Stat Cards */}
       <div className="px-8 py-4 bg-gray-50/70 border-b border-gray-200 grid grid-cols-2 sm:grid-cols-5 gap-3 shrink-0">
         <div className="bg-white border border-gray-200 p-3 rounded-xl shadow-2xs">
-          <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Total Leads Dialed</span>
-          <p className="text-2xl font-bold text-gray-900 mt-0.5">{stats.total}</p>
+          <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Total Calls Made</span>
+          <div className="flex items-baseline gap-2 mt-0.5">
+            <p className="text-2xl font-bold text-gray-900">{stats.total}</p>
+            <span className="text-[11px] font-semibold text-indigo-600">{stats.uniqueStudents} Unique Leads</span>
+          </div>
         </div>
 
         <div className="bg-emerald-50/50 border border-emerald-200 p-3 rounded-xl shadow-2xs">
@@ -622,7 +630,7 @@ function TodayCallsContent() {
                 onChange={e => setSelectedCounselor(e.target.value)}
                 className="text-xs font-semibold bg-white border border-indigo-200 text-indigo-900 rounded-lg px-2.5 py-1.5 outline-none shadow-2xs cursor-pointer hover:bg-indigo-50/50"
               >
-                <option value="ALL">👥 All Counselors ({activities.length} calls)</option>
+                <option value="ALL">👥 All Counselors</option>
                 {counselors.map(c => (
                   <option key={c.id} value={c.id}>
                     👤 {c.name}

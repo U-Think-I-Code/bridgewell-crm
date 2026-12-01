@@ -41,13 +41,17 @@ export default function LeaderboardSection() {
   useEffect(() => {
     fetchLeaderboard()
 
-    // Ensure CallHippo calls across all numbers (including Netherlands +31 etc.) stay synced
-    fetch('/api/callhippo/sync')
-      .then(r => r.json())
-      .then(res => {
-        if (res?.newlyInserted > 0) fetchLeaderboard()
-      })
-      .catch(() => {})
+    const triggerCallHippoSync = () => {
+      fetch('/api/callhippo/sync')
+        .then(r => r.json())
+        .then(res => {
+          if (res?.newlyInserted > 0 || res?.updatedExisting > 0) fetchLeaderboard()
+        })
+        .catch(() => {})
+    }
+
+    // Ensure CallHippo calls across all numbers stay synced immediately on mount & every poll cycle
+    triggerCallHippoSync()
 
     // 1. Supabase Real-time WebSocket channel for instant updates
     const channel = supabase
@@ -63,10 +67,11 @@ export default function LeaderboardSection() {
       })
       .subscribe()
 
-    // 2. 15-second heartbeat poll to keep relative times and stats fresh
+    // 2. 20-second heartbeat poll + CallHippo REST API sync
     const pollInterval = setInterval(() => {
+      triggerCallHippoSync()
       fetchLeaderboard()
-    }, 15000)
+    }, 20000)
 
     return () => {
       supabase.removeChannel(channel)
