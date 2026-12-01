@@ -2,9 +2,10 @@
 import { useState, useEffect, useMemo, useTransition, useCallback, useRef, Suspense } from 'react'
 import { formatDualTime } from '@/lib/timezoneHelper'
 import { supabase } from '@/lib/supabase'
-import { Plus, Search, Filter, LayoutList, Kanban, Users, ArrowRight, Upload, Flame, SunMedium, Snowflake, Phone, PhoneCall, PhoneOff, XCircle, PhoneForwarded, ArrowLeftRight, GraduationCap, Globe, Calendar, Check, CheckSquare, Trash2, Sparkles, Layers, Clock, AlertTriangle } from 'lucide-react'
+import { Plus, Search, Filter, LayoutList, Kanban, Users, ArrowRight, Upload, Download, FileSpreadsheet, ChevronDown, Flame, SunMedium, Snowflake, Phone, PhoneCall, PhoneOff, XCircle, PhoneForwarded, ArrowLeftRight, GraduationCap, Globe, Calendar, Check, CheckSquare, Trash2, Sparkles, Layers, Clock, AlertTriangle } from 'lucide-react'
 import { formatLastCall } from '@/lib/lastCallHelper'
 import { formatAssignedDate } from '@/lib/assignedDateHelper'
+import { exportLeadsToFile, ExportFormat } from '@/lib/exportLeadsHelper'
 import { openCallHippoDialer, getCallHippoDialerUrl, copyPhoneToClipboard, CallHippoLine } from '@/lib/callhippo'
 import { cleanPhoneE164 } from '@/lib/phoneHelper'
 import { useCallHippoLine } from '@/lib/dialer'
@@ -70,6 +71,9 @@ function LeadsContent() {
   const [customSelectInput, setCustomSelectInput] = useState<string>('')
   const [lineConfig] = useCallHippoLine()
   const [updatingStageId, setUpdatingStageId] = useState<string | null>(null)
+  const [showExportMenu, setShowExportMenu] = useState(false)
+  const [exportToast, setExportToast] = useState<string | null>(null)
+  const exportMenuRef = useRef<HTMLDivElement>(null)
   const { user } = useAuth()
   const searchParams = useSearchParams()
   const searchQuery = searchParams?.get('search') || ''
@@ -289,15 +293,9 @@ function LeadsContent() {
   const fetchLeads = async () => {
     if (!user) return
     setLoading(true)
-    let query = supabase
-      .from('leads')
-      .select('id, name, email, phone, country, source, stage, owner_id, next_follow_up, priority, created_at, course, programme_level, last_call_outcome, attempts, metadata, owner:owner_id(name)')
-      .order('created_at', { ascending: false })
-      .limit(1000)
-    
-    if (isCounselor(user)) {
-      query = query.eq('owner_id', user.id)
-    } else if (isTeamLeader(user)) {
+
+    let teamMemberIds: string[] | null = null
+    if (isTeamLeader(user)) {
       const meta = parseUserTeamMeta(user?.languages)
       const memberSet = new Set<string>(meta.member_ids || [])
       // Include counselors who have team_leader_id set to user.id
@@ -309,20 +307,55 @@ function LeadsContent() {
         }
       })
       memberSet.add(user.id)
-      query = query.in('owner_id', Array.from(memberSet))
+      teamMemberIds = Array.from(memberSet)
     }
 
-    if (searchQuery) {
-      // Security: Strip commas, parens, quotes to prevent PostgREST filter injection
-      const sanitized = searchQuery.replace(/[,()."']/g, '').trim()
-      if (sanitized) {
-        query = query.or(`name.ilike.%${sanitized}%,email.ilike.%${sanitized}%,phone.ilike.%${sanitized}%`)
+    const sanitizedSearch = searchQuery
+      ? searchQuery.replace(/[,()."']/g, '').trim()
+      : ''
+
+    // Paginate cleanly beyond Supabase's 1000-row single-response cap so all leads load & export accurately
+    const pageSize = 1000
+    const maxPages = 10
+    const allRows: any[] = []
+
+    for (let page = 0; page < maxPages; page++) {
+      const from = page * pageSize
+      const to = from + pageSize - 1
+
+      let query = supabase
+        .from('leads')
+        .select('id, name, email, phone, country, source, stage, owner_id, next_follow_up, priority, created_at, course, programme_level, last_call_outcome, attempts, metadata, owner:owner_id(name)')
+        .order('created_at', { ascending: false })
+        .range(from, to)
+
+      if (isCounselor(user)) {
+        query = query.eq('owner_id', user.id)
+      } else if (teamMemberIds) {
+        query = query.in('owner_id', teamMemberIds)
+      }
+
+      if (sanitizedSearch) {
+        // Security: Strip commas, parens, quotes to prevent PostgREST filter injection
+        query = query.or(`name.ilike.%${sanitizedSearch}%,email.ilike.%${sanitizedSearch}%,phone.ilike.%${sanitizedSearch}%`)
+      }
+
+      const { data, error } = await query
+      if (error) {
+        console.error('Supabase Error:', error)
+        break
+      }
+
+      if (data && data.length > 0) {
+        allRows.push(...data)
+      }
+
+      if (!data || data.length < pageSize) {
+        break
       }
     }
 
-    const { data, error } = await query
-    if (error) console.error('Supabase Error:', error)
-    else setLeads(data || [])
+    setLeads(allRows)
     setLoading(false)
   }
 
@@ -1130,6 +1163,50 @@ function LeadsContent() {
     return Array.from(extra).sort()
   }, [leads])
 
+  // Close export dropdown on outside click
+  useEffect(() => {
+    if (!showExportMenu) return
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setShowExportMenu(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => document.removeEventListener('mousedown', handleOutsideClick)
+  }, [showExportMenu])
+
+  const handleExportLeads = (format: ExportFormat, scope: 'filtered' | 'selected' | 'all' = 'filtered') => {
+    let targetLeads: any[] = []
+    let prefix = 'bridgewell_leads'
+
+    if (scope === 'selected') {
+      const selectedSet = new Set(selectedLeadIds)
+      targetLeads = leads.filter(l => selectedSet.has(l.id))
+      prefix = 'bridgewell_selected_leads'
+    } else if (scope === 'all') {
+      targetLeads = leads
+      prefix = 'bridgewell_all_leads'
+    } else {
+      targetLeads = filteredLeads
+      const parts = ['bridgewell_leads', activeTab]
+      if (selectedStage !== 'ALL') parts.push(selectedStage)
+      if (selectedCountry !== 'ALL') parts.push(selectedCountry)
+      if (selectedPriority !== 'ALL') parts.push(selectedPriority)
+      prefix = parts.join('_')
+    }
+
+    if (targetLeads.length === 0) {
+      alert('No leads available to export for this selection.')
+      setShowExportMenu(false)
+      return
+    }
+
+    const exportedCount = exportLeadsToFile(targetLeads, format, prefix)
+    setShowExportMenu(false)
+    setExportToast(`Exported ${exportedCount} lead${exportedCount === 1 ? '' : 's'} as .${format}`)
+    setTimeout(() => setExportToast(null), 3500)
+  }
+
   return (
     <div className="flex flex-col h-full bg-[#FDFDFD]">
       {/* Top Header */}
@@ -1344,16 +1421,113 @@ function LeadsContent() {
           )}
           
           {canManageLeads(user) && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 relative" ref={exportMenuRef}>
               <button 
                 onClick={() => setShowImportModal(true)}
-                className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all shadow-sm"
+                className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all shadow-sm cursor-pointer"
               >
                 <Upload size={15} /> <span>Import</span>
               </button>
+
+              {/* Export Leads Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowExportMenu(v => !v)}
+                  disabled={loading || leads.length === 0}
+                  className="bg-emerald-50 border border-emerald-200 text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 px-3.5 py-2 rounded-lg text-sm font-semibold flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+                  title="Export filtered, selected, or all leads to Excel / CSV"
+                >
+                  <Download size={15} className="text-emerald-700" />
+                  <span>Export</span>
+                  <ChevronDown size={13} className={`text-emerald-700 transition-transform ${showExportMenu ? 'rotate-180' : ''}`} />
+                </button>
+
+                {showExportMenu && (
+                  <div className="absolute right-0 top-full mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-xl z-50 p-2 animate-in fade-in slide-in-from-top-1 duration-150">
+                    {selectedLeadIds.length > 0 && (
+                      <div className="pb-2 mb-2 border-b border-gray-100">
+                        <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                          Selected Leads ({selectedLeadIds.length})
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleExportLeads('xlsx', 'selected')}
+                          className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-blue-50 text-xs font-semibold text-gray-800 flex items-center justify-between transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2">
+                            <FileSpreadsheet size={14} className="text-emerald-600" />
+                            Export Selected (.xlsx)
+                          </span>
+                          <span className="text-[10px] bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded font-bold">{selectedLeadIds.length}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleExportLeads('csv', 'selected')}
+                          className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-blue-50 text-xs font-medium text-gray-700 flex items-center justify-between transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Download size={14} className="text-gray-500" />
+                            Export Selected (.csv)
+                          </span>
+                          <span className="text-[10px] bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded font-bold">{selectedLeadIds.length}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Current View / Filtered ({filteredLeads.length})
+                    </div>
+                    <button
+                      type="button"
+                      disabled={filteredLeads.length === 0}
+                      onClick={() => handleExportLeads('xlsx', 'filtered')}
+                      className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-emerald-50 disabled:opacity-40 text-xs font-semibold text-gray-800 flex items-center justify-between transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <FileSpreadsheet size={14} className="text-emerald-600" />
+                        Download Excel (.xlsx)
+                      </span>
+                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">{filteredLeads.length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={filteredLeads.length === 0}
+                      onClick={() => handleExportLeads('csv', 'filtered')}
+                      className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-gray-100 disabled:opacity-40 text-xs font-medium text-gray-700 flex items-center justify-between transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Download size={14} className="text-gray-500" />
+                        Download CSV (.csv)
+                      </span>
+                      <span className="text-[10px] bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded font-bold">{filteredLeads.length}</span>
+                    </button>
+
+                    {leads.length !== filteredLeads.length && (
+                      <div className="pt-2 mt-2 border-t border-gray-100">
+                        <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                          All Master Leads ({leads.length})
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleExportLeads('xlsx', 'all')}
+                          className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-gray-100 text-xs font-semibold text-gray-800 flex items-center justify-between transition-colors cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2">
+                            <FileSpreadsheet size={14} className="text-indigo-600" />
+                            Export All Leads (.xlsx)
+                          </span>
+                          <span className="text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-bold">{leads.length}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <button 
                 onClick={() => setShowModal(true)}
-                className="bg-black hover:bg-gray-800 text-white px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all shadow-sm"
+                className="bg-black hover:bg-gray-800 text-white px-3.5 py-2 rounded-lg text-sm font-medium flex items-center gap-2 transition-all shadow-sm cursor-pointer"
               >
                 <Plus size={15} /> <span>Add Lead</span>
               </button>
@@ -2828,6 +3002,18 @@ function LeadsContent() {
               >
                 Confirm Move ({selectedLeadIds.length})
               </button>
+
+              <div className="h-4 w-px bg-gray-700 mx-0.5 hidden sm:block" />
+
+              <button
+                type="button"
+                onClick={() => handleExportLeads('xlsx', 'selected')}
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+                title="Download selected leads as Excel (.xlsx)"
+              >
+                <Download size={13} />
+                <span>Export ({selectedLeadIds.length})</span>
+              </button>
             </div>
           )}
 
@@ -2838,6 +3024,13 @@ function LeadsContent() {
           >
             Cancel
           </button>
+        </div>
+      )}
+
+      {exportToast && (
+        <div className="fixed bottom-6 right-6 z-50 bg-emerald-700 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <Check size={14} />
+          <span>{exportToast}</span>
         </div>
       )}
 
