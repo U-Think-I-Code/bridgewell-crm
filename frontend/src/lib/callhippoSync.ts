@@ -339,17 +339,32 @@ export async function syncCallHippoCalls(options?: {
         .gte('time', actsSinceIso)
         .limit(2000)
 
-      const existingSids = new Set<string>()
-      const actsByLead = new Map<string, Array<{ id: string; user_id: string | null; timeMs: number; text: string }>>()
-      const unmatchedActs: Array<{ id: string; user_id: string | null; timeMs: number; text: string }> = []
+      const existingActBySid = new Map<
+        string,
+        { id: string; outcome: string | null; text: string; user_id: string | null; lead: string | null }
+      >()
+      const actsByLead = new Map<
+        string,
+        Array<{ id: string; user_id: string | null; outcome: string | null; timeMs: number; text: string }>
+      >()
+      const unmatchedActs: Array<{ id: string; user_id: string | null; outcome: string | null; timeMs: number; text: string }> = []
 
       for (const act of existingActs || []) {
         const sidMatch = (act.text || '').match(/CallSID:\s*([A-Za-z0-9_-]+)/i)
-        if (sidMatch?.[1]) existingSids.add(sidMatch[1])
+        if (sidMatch?.[1] && !existingActBySid.has(sidMatch[1])) {
+          existingActBySid.set(sidMatch[1], {
+            id: act.id,
+            outcome: act.outcome || null,
+            text: act.text || '',
+            user_id: act.user_id || null,
+            lead: act.lead || null,
+          })
+        }
 
         const entry = {
           id: act.id,
           user_id: act.user_id || null,
+          outcome: act.outcome || null,
           timeMs: act.time ? new Date(act.time).getTime() : 0,
           text: act.text || '',
         }
@@ -372,16 +387,19 @@ export async function syncCallHippoCalls(options?: {
       for (const c of chronological) {
         const rawStatus = String(c.callStatus || '').trim()
         const statusLower = rawStatus.toLowerCase()
-        // Skip active/in-progress calls without hangup status
-        if (!c.callHangupTime && (!rawStatus || statusLower.includes('progress') || statusLower === 'ringing')) {
+        // Skip active/ringing calls that have not finished yet (CallHippo temporarily shows No Answer + hangupBy '-')
+        if (
+          !c.callHangupTime &&
+          (!rawStatus ||
+            c.hangupBy === '-' ||
+            !c.hangupBy ||
+            statusLower.includes('progress') ||
+            statusLower === 'ringing')
+        ) {
           continue
         }
 
         const callSid = String(c.callSid || c._id || '').trim()
-        if (callSid && existingSids.has(callSid)) {
-          alreadySynced++
-          continue
-        }
 
         const remotePhone = c.callType === 'Incoming' ? (c.from || c.to || '') : (c.to || c.from || '')
         const variants = getLast10Variants(remotePhone)
@@ -455,6 +473,58 @@ export async function syncCallHippoCalls(options?: {
           .filter(Boolean)
           .join('\n')
 
+        // Check if this CallSID already exists and reconcile if CallHippo finalized a different outcome/duration
+        if (callSid && existingActBySid.has(callSid)) {
+          const existingAct = existingActBySid.get(callSid)!
+          const needsReconcile =
+            existingAct.outcome !== outcome ||
+            existingAct.text !== activityText ||
+            (counselorUserId && existingAct.user_id !== counselorUserId)
+
+          if (needsReconcile) {
+            await supabase
+              .from('activities')
+              .update({
+                outcome,
+                text: activityText,
+                user_id: counselorUserId || existingAct.user_id,
+                time: callIso,
+              })
+              .eq('id', existingAct.id)
+
+            existingAct.outcome = outcome
+            existingAct.text = activityText
+            if (counselorUserId) existingAct.user_id = counselorUserId
+
+            if (matchedLead) {
+              const prevLastCallMs = matchedLead.metadata?.last_call_at
+                ? new Date(matchedLead.metadata.last_call_at).getTime()
+                : 0
+              if (callTimeMs >= prevLastCallMs) {
+                const updatedMeta = {
+                  ...(matchedLead.metadata || {}),
+                  last_call_at: callIso,
+                  last_call_outcome: outcome,
+                  last_call_duration: durationDisplay,
+                }
+                await supabase
+                  .from('leads')
+                  .update({ last_call_outcome: outcome, metadata: updatedMeta })
+                  .eq('id', matchedLead.id)
+                leadMutationState.set(matchedLead.id, {
+                  ...matchedLead,
+                  last_call_outcome: outcome,
+                  metadata: updatedMeta,
+                })
+              }
+            }
+            updatedExisting++
+          } else {
+            alreadySynced++
+          }
+          continue
+        }
+
         // Check for existing activity already logged by webhook/timer within +-6 minutes
         // (Only match activities that do NOT already carry a different CallSID)
         const DEDUPE_WINDOW_MS = 6 * 60 * 1000
@@ -488,8 +558,15 @@ export async function syncCallHippoCalls(options?: {
                 })
                 .eq('id', duplicateAct.id)
               duplicateAct.text = activityText
+              duplicateAct.outcome = outcome
               duplicateAct.user_id = counselorUserId || duplicateAct.user_id
-              existingSids.add(callSid)
+              existingActBySid.set(callSid, {
+                id: duplicateAct.id,
+                outcome,
+                text: activityText,
+                user_id: duplicateAct.user_id,
+                lead: matchedLead.id,
+              })
               updatedExisting++
             } else {
               alreadySynced++
@@ -518,7 +595,14 @@ export async function syncCallHippoCalls(options?: {
                 })
                 .eq('id', dupUnmatched.id)
               dupUnmatched.text = activityText
-              existingSids.add(callSid)
+              dupUnmatched.outcome = outcome
+              existingActBySid.set(callSid, {
+                id: dupUnmatched.id,
+                outcome,
+                text: activityText,
+                user_id: dupUnmatched.user_id,
+                lead: null,
+              })
               updatedExisting++
             } else {
               alreadySynced++
@@ -550,13 +634,22 @@ export async function syncCallHippoCalls(options?: {
 
         newlyInserted++
         if (callerEmail.includes('harry')) harrySyncedCount++
-        if (callSid) existingSids.add(callSid)
+        if (callSid) {
+          existingActBySid.set(callSid, {
+            id: insertedAct?.id || callSid,
+            outcome,
+            text: activityText,
+            user_id: counselorUserId,
+            lead: matchedLead ? matchedLead.id : null,
+          })
+        }
 
         if (matchedLead) {
           if (!actsByLead.has(matchedLead.id)) actsByLead.set(matchedLead.id, [])
           actsByLead.get(matchedLead.id)!.push({
             id: insertedAct?.id || callSid,
             user_id: counselorUserId,
+            outcome,
             timeMs: callTimeMs,
             text: activityText,
           })
@@ -604,6 +697,7 @@ export async function syncCallHippoCalls(options?: {
           unmatchedActs.push({
             id: insertedAct?.id || callSid,
             user_id: counselorUserId,
+            outcome,
             timeMs: callTimeMs,
             text: activityText,
           })

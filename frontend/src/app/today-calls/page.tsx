@@ -132,15 +132,18 @@ function TodayCallsContent() {
       const callActs = actData || []
       setActivities(callActs)
 
-      // 2. Fetch leads for all leads referenced in calls (or entire leads table since DB is compact)
-      const { data: leadsData, error: leadsError } = await supabase
-        .from('leads')
-        .select('id, name, email, phone, country, source, stage, owner_id, priority, created_at, course, programme_level, last_call_outcome, metadata, owner:owner_id(name)')
-        .limit(2000)
-
-      if (leadsError) console.error('Error fetching leads:', leadsError)
+      // 2. Fetch exact leads referenced in callActs (in batches of 200 to bypass Supabase 1000-row cap!)
+      const uniqueLeadIds = Array.from(new Set(callActs.map(a => a.lead).filter(Boolean))) as string[]
       const lMap = new Map<string, any>()
-        ; (leadsData || []).forEach(l => lMap.set(l.id, l))
+      for (let i = 0; i < uniqueLeadIds.length; i += 200) {
+        const chunk = uniqueLeadIds.slice(i, i + 200)
+        const { data: leadsChunk, error: leadsError } = await supabase
+          .from('leads')
+          .select('id, name, email, phone, country, source, stage, owner_id, priority, created_at, course, programme_level, last_call_outcome, metadata, owner:owner_id(name)')
+          .in('id', chunk)
+        if (leadsError) console.error('Error fetching leads:', leadsError)
+        ;(leadsChunk || []).forEach(l => lMap.set(l.id, l))
+      }
       setLeadsMap(lMap)
     } catch (err) {
       console.error('Failed to fetch data:', err)
@@ -244,10 +247,10 @@ function TodayCallsContent() {
     return true
   }, [dateRange, customStart, customEnd, startOfToday, endOfToday, startOfYesterday, endOfYesterday])
 
-  // Build call list matching CallHippo & Leaderboard exact counts (all real calls, including repeat calls)
+  // Build call list matching CallHippo & Leaderboard exact counts (all real calls, including repeat & direct calls)
   const calledRows = useMemo(() => {
     const scopedActs = activities.filter(act => {
-      if (!act.lead || !act.time) return false
+      if (!act.time) return false
       if (!matchesDateRange(act.time)) return false
       if (!isCounselor(user) && selectedCounselor !== 'ALL') {
         if (act.user_id !== selectedCounselor) return false
@@ -261,14 +264,16 @@ function TodayCallsContent() {
     )
 
     const list: CallRow[] = dedupedActs.map(act => {
-      const lead = leadsMap.get(act.lead)
+      const lead = act.lead ? leadsMap.get(act.lead) : null
       const service = lead ? getLeadServiceType(lead) : 'study_abroad'
+      const destMatch = (act.text || '').match(/Destination:\s*([^\n]+)/i)
+      const destPhone = destMatch?.[1]?.trim() || ''
 
       return {
         activityId: act.id,
-        leadId: act.lead,
-        leadName: lead?.name || 'Unknown Student',
-        leadPhone: lead?.phone || '',
+        leadId: act.lead || '',
+        leadName: lead?.name || (destPhone ? `Direct Call (${destPhone})` : 'Unlisted Student'),
+        leadPhone: lead?.phone || destPhone || '',
         leadCountry: lead?.country,
         leadCourse: lead?.course,
         leadProgramme: lead?.programme_level,
@@ -724,9 +729,13 @@ function TodayCallsContent() {
                       {/* Name & Badges */}
                       <td className="px-6 py-4">
                         <div className="flex flex-col">
-                          <Link href={`/leads/${row.leadId}`} className="font-bold text-gray-900 hover:text-blue-600 transition-colors">
-                            {row.leadName}
-                          </Link>
+                          {row.leadId ? (
+                            <Link href={`/leads/${row.leadId}`} className="font-bold text-gray-900 hover:text-blue-600 transition-colors">
+                              {row.leadName}
+                            </Link>
+                          ) : (
+                            <span className="font-bold text-gray-900">{row.leadName}</span>
+                          )}
                           <div className="flex items-center gap-1.5 flex-wrap mt-1">
                             {row.serviceTrack === 'visa_process' ? (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs">
@@ -812,7 +821,7 @@ function TodayCallsContent() {
 
                       {/* Call Outcome Badge */}
                       <td className="px-6 py-4">
-                        <Link href={`/leads/${row.leadId}`}>
+                        <Link href={row.leadId ? `/leads/${row.leadId}` : '#'}>
                           {row.callOutcome === 'Connected' ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors shadow-2xs">
                               <PhoneCall size={12} className="text-emerald-600" />
@@ -863,21 +872,25 @@ function TodayCallsContent() {
 
                       {/* Pipeline Stage Dropdown */}
                       <td className="px-6 py-4">
-                        <select
-                          value={row.leadStage || 'New'}
-                          disabled={updatingStageId === row.leadId}
-                          onChange={(e) => handleStageChange(row.leadId, e.target.value)}
-                          className={`text-xs font-semibold px-2.5 py-1 rounded-md border outline-none cursor-pointer transition-all shadow-2xs ${updatingStageId === row.leadId
-                              ? 'opacity-50 cursor-wait bg-gray-100 text-gray-400'
-                              : getStageBadgeClass(row.leadStage)
-                            }`}
-                        >
-                          {stages.map(s => (
-                            <option key={s} value={s} className="bg-white text-gray-900 font-medium">
-                              {s}
-                            </option>
-                          ))}
-                        </select>
+                        {row.leadId ? (
+                          <select
+                            value={row.leadStage || 'New'}
+                            disabled={updatingStageId === row.leadId}
+                            onChange={(e) => handleStageChange(row.leadId, e.target.value)}
+                            className={`text-xs font-semibold px-2.5 py-1 rounded-md border outline-none cursor-pointer transition-all shadow-2xs ${updatingStageId === row.leadId
+                                ? 'opacity-50 cursor-wait bg-gray-100 text-gray-400'
+                                : getStageBadgeClass(row.leadStage)
+                              }`}
+                          >
+                            {stages.map(s => (
+                              <option key={s} value={s} className="bg-white text-gray-900 font-medium">
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="text-[11px] font-medium text-gray-400 bg-gray-100 px-2 py-0.5 rounded">Unlisted</span>
+                        )}
                       </td>
 
                       {/* Counselor Name (only for TL and Managers) */}
@@ -892,12 +905,14 @@ function TodayCallsContent() {
 
                       {/* Details view link */}
                       <td className="px-6 py-4 text-right">
-                        <Link
-                          href={`/leads/${row.leadId}`}
-                          className="text-gray-400 hover:text-black opacity-0 group-hover:opacity-100 transition-all inline-flex items-center gap-1 text-xs font-semibold"
-                        >
-                          Profile <ArrowRight size={13} />
-                        </Link>
+                        {row.leadId && (
+                          <Link
+                            href={`/leads/${row.leadId}`}
+                            className="text-gray-400 hover:text-black opacity-0 group-hover:opacity-100 transition-all inline-flex items-center gap-1 text-xs font-semibold"
+                          >
+                            Profile <ArrowRight size={13} />
+                          </Link>
+                        )}
                       </td>
                     </tr>
                   )
