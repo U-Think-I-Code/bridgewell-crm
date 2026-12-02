@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Activity, LayoutDashboard, Users, Calendar, CalendarDays, Settings, LogOut, Search, UserCheck, BarChart3, Bell, Megaphone, ArrowLeftRight, AlarmClock, Clock, ClipboardList, GraduationCap, Phone, PhoneCall } from 'lucide-react'
@@ -18,6 +18,18 @@ export default function Sidebar() {
   const [tempUkNumber, setTempUkNumber] = useState('')
   const [tempUsaNumber, setTempUsaNumber] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
+
+  // Global background CallHippo live sync on mount & periodic visible-tab check
+  useEffect(() => {
+    if (!user) return
+    const runBgSync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      fetch('/api/callhippo/sync').catch(() => {})
+    }
+    runBgSync()
+    const timer = setInterval(runBgSync, 45000)
+    return () => clearInterval(timer)
+  }, [user?.id])
 
   const links = [
     { name: 'Dashboard', href: '/', icon: LayoutDashboard },

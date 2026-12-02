@@ -571,13 +571,15 @@ export default function LeaderboardSection() {
             </button>
           </div>
 
-          {/* Refresh Button */}
+          {/* Refresh & Sync CallHippo Button */}
           <button
             onClick={handleRefresh}
-            title="Refresh Leaderboard"
-            className="p-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-600 rounded-xl transition-all shadow-2xs"
+            disabled={refreshing}
+            title="Sync CallHippo & Refresh Leaderboard"
+            className="px-3 py-1.5 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw size={14} className={refreshing ? 'animate-spin text-black' : ''} />
+            <RefreshCw size={13} className={refreshing ? 'animate-spin text-emerald-700' : 'text-emerald-700'} />
+            <span>{refreshing ? 'Syncing...' : 'Sync CallHippo'}</span>
           </button>
 
           {/* Export CSV */}

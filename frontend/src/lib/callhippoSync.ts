@@ -14,7 +14,54 @@ export interface CallHippoSyncResult {
 
 let lastSyncTimestampMs = 0
 let inFlightSyncPromise: Promise<CallHippoSyncResult> | null = null
-const SYNC_COOLDOWN_MS = 20 * 1000 // 20s server cooldown for live sync without redundant API/DB load
+const SYNC_COOLDOWN_MS = 18 * 1000 // 18s cooldown across Vercel instances for live sync
+
+async function resolveCallHippoConfig(): Promise<{
+  apiToken: string
+  adminUserId: string | null
+  adminMeta: Record<string, any>
+}> {
+  let envToken =
+    process.env.CALLHIPPO_API_TOKEN ||
+    process.env.NEXT_PUBLIC_CALLHIPPO_API_TOKEN ||
+    ''
+
+  let adminUserId: string | null = null
+  let adminMeta: Record<string, any> = {}
+
+  try {
+    const { data: managers } = await supabase
+      .from('users')
+      .select('id, email, role, languages')
+      .eq('role', 'manager')
+      .limit(5)
+
+    const primaryAdmin =
+      (managers || []).find(m => m.email === 'admin@bridgewell.com') ||
+      (managers || [])[0]
+
+    if (primaryAdmin) {
+      adminUserId = primaryAdmin.id
+      if (primaryAdmin.languages) {
+        try {
+          const parsed = JSON.parse(primaryAdmin.languages)
+          if (parsed && typeof parsed === 'object') {
+            adminMeta = parsed
+          }
+        } catch {}
+      }
+      if (!envToken && typeof adminMeta.callhippo_api_token === 'string') {
+        envToken = adminMeta.callhippo_api_token.trim()
+      }
+    }
+  } catch {}
+
+  return {
+    apiToken: envToken,
+    adminUserId,
+    adminMeta,
+  }
+}
 
 function formatDateYYYYMMDD_IST(date: Date): string {
   // Format date in Asia/Kolkata (YYYY/MM/DD) as expected by CallHippo activityfeed API
@@ -143,10 +190,7 @@ export async function syncCallHippoCalls(options?: {
     let harrySyncedCount = 0
 
     try {
-      const apiToken =
-        process.env.CALLHIPPO_API_TOKEN ||
-        process.env.NEXT_PUBLIC_CALLHIPPO_API_TOKEN ||
-        ''
+      const { apiToken, adminUserId, adminMeta } = await resolveCallHippoConfig()
 
       if (!apiToken) {
         return {
@@ -157,8 +201,40 @@ export async function syncCallHippoCalls(options?: {
           updatedExisting: 0,
           unmatchedCount: 0,
           harrySyncedCount: 0,
-          errors: ['Missing CALLHIPPO_API_TOKEN environment variable'],
+          errors: ['Missing CallHippo API Token (configure in Settings > CallHippo or Vercel env)'],
         }
+      }
+
+      // Cross-container cooldown check (for Vercel serverless instances)
+      if (!force && typeof adminMeta.last_callhippo_sync_at === 'number') {
+        if (nowMs - adminMeta.last_callhippo_sync_at < SYNC_COOLDOWN_MS) {
+          lastSyncTimestampMs = adminMeta.last_callhippo_sync_at
+          return {
+            success: true,
+            skippedCooldown: true,
+            totalFetched: 0,
+            alreadySynced: 0,
+            newlyInserted: 0,
+            updatedExisting: 0,
+            unmatchedCount: 0,
+            harrySyncedCount: 0,
+            errors: [],
+          }
+        }
+      }
+
+      if (adminUserId) {
+        supabase
+          .from('users')
+          .update({
+            languages: JSON.stringify({
+              ...adminMeta,
+              designation: adminMeta.designation || 'manager',
+              last_callhippo_sync_at: nowMs,
+            }),
+          })
+          .eq('id', adminUserId)
+          .then(() => {}, () => {})
       }
 
       const daysBack = Math.max(1, Math.min(7, options?.daysBack ?? 1))
