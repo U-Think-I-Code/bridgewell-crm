@@ -244,9 +244,9 @@ export async function syncCallHippoCalls(options?: {
       const startDate = formatDateYYYYMMDD_IST(startDateObj)
       const endDate = formatDateYYYYMMDD_IST(endDateObj)
 
-      // 1. Fetch CallHippo call logs across pages
+      // 1. Fetch CallHippo call logs across pages (up to 2000 logs to handle busy multi-agency days)
       const allCallLogs: any[] = []
-      for (let skip = 0; skip < 500; skip += 100) {
+      for (let skip = 0; skip < 2000; skip += 100) {
         const res = await fetch('https://web.callhippo.com/v1/activityfeed', {
           method: 'POST',
           headers: {
@@ -272,7 +272,7 @@ export async function syncCallHippoCalls(options?: {
         const json = await res.json()
         const logs = json?.data?.callLogs || []
         allCallLogs.push(...logs)
-        if (logs.length < 100) break
+        if (!json?.data?.hasNext || logs.length < 100) break
       }
 
       totalFetched = allCallLogs.length
@@ -330,14 +330,21 @@ export async function syncCallHippoCalls(options?: {
         })
       }
 
-      // 4. Load recent call activities in window to strictly prevent duplicates
+      // 4. Load ALL recent call activities in window (paginated in 1000-row batches to bypass PostgREST cap)
       const actsSinceIso = new Date(nowMs - (daysBack + 1) * 24 * 60 * 60 * 1000).toISOString()
-      const { data: existingActs } = await supabase
-        .from('activities')
-        .select('id, lead, user_id, outcome, text, time')
-        .eq('type', 'call')
-        .gte('time', actsSinceIso)
-        .limit(2000)
+      const existingActs: any[] = []
+      for (let offset = 0; offset < 5000; offset += 1000) {
+        const { data: actBatch } = await supabase
+          .from('activities')
+          .select('id, lead, user_id, outcome, text, time')
+          .eq('type', 'call')
+          .gte('time', actsSinceIso)
+          .order('time', { ascending: false })
+          .range(offset, offset + 999)
+        if (!actBatch || actBatch.length === 0) break
+        existingActs.push(...actBatch)
+        if (actBatch.length < 1000) break
+      }
 
       const existingActBySid = new Map<
         string,
@@ -435,12 +442,14 @@ export async function syncCallHippoCalls(options?: {
           }
         }
 
-        if (!counselorUserId && matchedLead?.owner_id) {
+        // If CallHippo explicitly specifies a callerEmail that does not match any CRM user
+        // (e.g. an external agency sharing the billing account like edfusionglobal / hntrix), skip it.
+        if (!counselorUserId && !callerEmail && matchedLead?.owner_id) {
           counselorUserId = matchedLead.owner_id
         }
 
-        // Skip external CallHippo lines/users calling non-CRM numbers (e.g. separate accounts)
-        if (!matchedLead && !counselorUserId) {
+        // Skip external CallHippo lines/users not belonging to CRM counselors
+        if (!counselorUserId) {
           continue
         }
 

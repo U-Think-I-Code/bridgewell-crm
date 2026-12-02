@@ -339,21 +339,19 @@ export default function CalendarPage() {
     if (!activeLead) return
     setSavingAction(true)
 
-    // Insert call activity
+    // Log manual outcome note (actual call counts strictly come from CallHippo)
     await supabase.from('activities').insert([
       {
         lead: activeLead.id,
         user_id: user?.id,
-        type: 'call',
-        outcome: callOutcome,
-        text: `Call logged from Follow-up Calendar. Outcome: ${callOutcome}. ${callNote ? `Notes: ${callNote}` : ''}`,
+        type: 'note',
+        text: `Follow-up Calendar outcome note (${callOutcome}).${callNote ? ` Notes: ${callNote}` : ''}`,
         time: new Date().toISOString(),
       },
     ])
 
-    // Complete this scheduled follow-up so it doesn't linger as overdue, and record the outcome
+    // Complete this scheduled follow-up so it doesn't linger as overdue
     await supabase.from('leads').update({
-      last_call_outcome: callOutcome,
       next_follow_up: null,
     }).eq('id', activeLead.id)
 

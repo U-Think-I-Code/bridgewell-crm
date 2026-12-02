@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/components/AuthWrapper'
 import { useRouter } from 'next/navigation'
+import { deduplicateCallActivities } from '@/lib/callDeduplicator'
 import {
   BarChart3, TrendingUp, Users, Flame, PhoneCall, Target,
   Calendar, Download, RefreshCw, ArrowUpRight, ArrowDownRight,
@@ -41,6 +42,12 @@ export default function AnalyticsPage() {
       router.push('/')
       return
     }
+    fetch('/api/callhippo/sync')
+      .then(r => r.json())
+      .then(res => {
+        if (res?.newlyInserted > 0 || res?.updatedExisting > 0) fetchAllData()
+      })
+      .catch(() => {})
     fetchAllData()
 
     // Realtime listeners
@@ -60,14 +67,45 @@ export default function AnalyticsPage() {
   }, [user])
 
   const fetchAllData = async () => {
+    const fetchAllLeads = async () => {
+      const rows: any[] = []
+      for (let offset = 0; offset < 10000; offset += 1000) {
+        const { data } = await supabase
+          .from('leads')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(offset, offset + 999)
+        if (!data || data.length === 0) break
+        rows.push(...data)
+        if (data.length < 1000) break
+      }
+      return rows
+    }
+
+    const fetchCallActivities = async () => {
+      const rows: any[] = []
+      for (let offset = 0; offset < 10000; offset += 1000) {
+        const { data } = await supabase
+          .from('activities')
+          .select('*')
+          .eq('type', 'call')
+          .order('time', { ascending: false })
+          .range(offset, offset + 999)
+        if (!data || data.length === 0) break
+        rows.push(...data)
+        if (data.length < 1000) break
+      }
+      return rows
+    }
+
     const [
-      { data: leadsData },
-      { data: activitiesData },
+      leadsData,
+      activitiesData,
       { data: usersData },
       { data: stagesData }
     ] = await Promise.all([
-      supabase.from('leads').select('*').order('created_at', { ascending: false }),
-      supabase.from('activities').select('*').order('time', { ascending: false }),
+      fetchAllLeads(),
+      fetchCallActivities(),
       supabase.from('users').select('*').eq('role', 'counselor'),
       supabase.from('stages').select('*').order('stage_order', { ascending: true })
     ])
@@ -81,6 +119,9 @@ export default function AnalyticsPage() {
 
   const handleRefresh = async () => {
     setRefreshing(true)
+    try {
+      await fetch('/api/callhippo/sync?force=1')
+    } catch {}
     await fetchAllData()
     setTimeout(() => setRefreshing(false), 600)
   }
@@ -130,7 +171,7 @@ export default function AnalyticsPage() {
     const cold = filteredLeads.filter(l => l.priority === 'Cold').length
     const conversionRate = total > 0 ? Math.round((enrolled / total) * 100) : 0
 
-    const callActivities = filteredActivities.filter(a => a.type === 'call')
+    const callActivities = deduplicateCallActivities(filteredActivities)
     const totalCalls = callActivities.length
     const connectedCalls = callActivities.filter(a => a.outcome === 'Connected').length
     const connectRate = totalCalls > 0 ? Math.round((connectedCalls / totalCalls) * 100) : 0
@@ -181,7 +222,7 @@ export default function AnalyticsPage() {
 
   // ── Call Outcome Breakdown ──
   const outcomeData = useMemo(() => {
-    const callActs = filteredActivities.filter(a => a.type === 'call')
+    const callActs = deduplicateCallActivities(filteredActivities)
     const connected = callActs.filter(a => a.outcome === 'Connected').length
     const noAnswer = callActs.filter(a => a.outcome === 'No Answer').length
     const busy = callActs.filter(a => a.outcome === 'Busy').length
@@ -216,7 +257,7 @@ export default function AnalyticsPage() {
   const employeePerformance = useMemo(() => {
     return employees.filter(e => e.active !== false).map(emp => {
       const empLeads = filteredLeads.filter(l => l.owner_id === emp.id)
-      const empCalls = filteredActivities.filter(a => a.user_id === emp.id && a.type === 'call')
+      const empCalls = deduplicateCallActivities(filteredActivities.filter(a => a.user_id === emp.id))
       const connected = empCalls.filter(a => a.outcome === 'Connected').length
       const hot = empLeads.filter(l => l.priority === 'Hot').length
       const enrolled = empLeads.filter(l => l.stage === 'Enrolled').length

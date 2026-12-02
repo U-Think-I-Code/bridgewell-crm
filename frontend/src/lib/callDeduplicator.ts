@@ -24,69 +24,108 @@ export interface CallActivityItem {
   [key: string]: any
 }
 
+export function isVerifiedCallHippoActivity(act: CallActivityItem): boolean {
+  if (!act || act.type?.toLowerCase() !== 'call') return false
+  const outcome = (act.outcome || '').trim()
+  if (outcome === 'Calling' || outcome === 'In Progress') return false
+
+  const text = act.text || ''
+  // Reject CRM UI timer / manual button logs that did not originate from CallHippo
+  if (
+    text.startsWith('Call logged') ||
+    text.startsWith('Call outcome marked') ||
+    text.includes('Calling via CallHippo') ||
+    text.includes('📞 CallHippo Call [')
+  ) {
+    return false
+  }
+
+  // Accept ONLY official CallHippo records carrying a CallSID or the CallHippo sync/webhook header
+  return /\bCallSID:\s*[A-Za-z0-9_-]+/i.test(text) || text.includes('🎙️ CallHippo Call Logged')
+}
+
+function extractCallSid(text?: string | null): string | null {
+  if (!text) return null
+  return text.match(/\bCallSID:\s*([A-Za-z0-9_-]+)/i)?.[1] || null
+}
+
 export function deduplicateCallActivities<T extends CallActivityItem>(activities: T[]): T[] {
   if (!activities || activities.length === 0) return []
 
-  const nowMs = Date.now()
-  // Filter only valid call activities (drop abandoned click-to-call "Calling" ghost entries > 3 mins old)
-  const callActs = activities.filter(a => {
-    if (a.type?.toLowerCase() !== 'call') return false
-    const actMs = a.time ? new Date(a.time).getTime() : 0
-    const isAbandonedCalling =
-      (a.outcome === 'Calling' || a.outcome === 'In Progress') &&
-      nowMs - actMs > 3 * 60 * 1000
-    return !isAbandonedCalling
-  })
+  // Keep ONLY verified CallHippo call records (never count manual CRM clicks or UI timers)
+  const callActs = activities.filter(isVerifiedCallHippoActivity)
   if (callActs.length === 0) return []
 
-  // Sort chronologically (oldest to newest)
+  // Sort chronologically (oldest to newest), prioritizing CallSID-backed records
   const sorted = [...callActs].sort((a, b) => {
     const aTime = a.time ? new Date(a.time).getTime() : 0
     const bTime = b.time ? new Date(b.time).getTime() : 0
-    return aTime - bTime
+    if (aTime !== bTime) return aTime - bTime
+    const aHasSid = extractCallSid(a.text) ? 1 : 0
+    const bHasSid = extractCallSid(b.text) ? 1 : 0
+    return bHasSid - aHasSid
   })
 
   const sessions: (T & { _timeMs: number })[] = []
+  const seenSids = new Set<string>()
 
   sorted.forEach(act => {
     const actTime = act.time ? new Date(act.time).getTime() : 0
-    const leadKey = act.lead || act.lead_id || (act.text && act.text.includes('Destination:') ? act.text.split('Destination:')[1].split('\n')[0].trim() : act.id)
+    const leadKey =
+      act.lead ||
+      act.lead_id ||
+      (act.text && act.text.includes('Destination:')
+        ? act.text.split('Destination:')[1].split('\n')[0].trim()
+        : act.id)
     const userKey = act.user_id || 'unassigned'
-    const actSid = act.text?.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)?.[1] || null
+    const actSid = extractCallSid(act.text)
 
-    // Match if same lead and same user within 2 minutes (unless they carry different CallSIDs)
+    // Strict 1:1 CallSID uniqueness
+    if (actSid) {
+      if (seenSids.has(actSid)) return
+      seenSids.add(actSid)
+    }
+
+    // Match duplicate records:
+    // 1. Exact same CallSID never reaches here.
+    // 2. If one lacks CallSID (e.g. delayed un-SID webhook with "Agent: Counselor"),
+    //    merge with same lead within 15 minutes even if user_id differed.
+    // 3. Otherwise match same lead + same user within 2 minutes if neither has conflicting CallSIDs.
     const existingIndex = sessions.findIndex(s => {
-      const sLead = s.lead || s.lead_id || (s.text && s.text.includes('Destination:') ? s.text.split('Destination:')[1].split('\n')[0].trim() : s.id)
-      const sUser = s.user_id || 'unassigned'
-      const sSid = s.text?.match(/CallSID:\s*([A-Za-z0-9_-]+)/i)?.[1] || null
+      const sLead =
+        s.lead ||
+        s.lead_id ||
+        (s.text && s.text.includes('Destination:')
+          ? s.text.split('Destination:')[1].split('\n')[0].trim()
+          : s.id)
+      if (sLead !== leadKey) return false
+
+      const sSid = extractCallSid(s.text)
       if (actSid && sSid && actSid !== sSid) return false
-      return sLead === leadKey && sUser === userKey && Math.abs(s._timeMs - actTime) < 2 * 60 * 1000
+
+      const timeDiff = Math.abs(s._timeMs - actTime)
+      if ((!actSid || !sSid) && timeDiff <= 15 * 60 * 1000) {
+        return true
+      }
+
+      const sUser = s.user_id || 'unassigned'
+      return sUser === userKey && timeDiff < 2 * 60 * 1000
     })
 
     if (existingIndex === -1) {
       sessions.push({
         ...act,
-        _timeMs: actTime
+        _timeMs: actTime,
       })
     } else {
       const existing = sessions[existingIndex]
-      const isCurrentWebhook = !!(act.text && act.text.includes('🎙️ CallHippo'))
-      const isExistingWebhook = !!(existing.text && existing.text.includes('🎙️ CallHippo'))
+      const existingSid = extractCallSid(existing.text)
 
-      // If this row is from CallHippo webhook, promote it as the primary record for this call
-      if (isCurrentWebhook && !isExistingWebhook) {
+      // Prefer the CallSID-verified CallHippo record over any un-SID'd webhook/fallback row
+      if (actSid && !existingSid) {
         sessions[existingIndex] = {
           ...act,
-          _timeMs: actTime
-        }
-      } else if (act.outcome && (!existing.outcome || existing.outcome === 'Calling')) {
-        sessions[existingIndex].outcome = act.outcome
-      }
-
-      // Preserve notes if present in secondary record
-      if (act.text && !existing.text?.includes(act.text)) {
-        if (!isCurrentWebhook && act.text.includes('Notes:')) {
-          sessions[existingIndex].text = `${sessions[existingIndex].text || ''}\n${act.text}`
+          _timeMs: actTime,
         }
       }
     }

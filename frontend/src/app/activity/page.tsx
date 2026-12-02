@@ -33,7 +33,7 @@ import {
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/components/AuthWrapper'
-import { countRealCalls } from '@/lib/callDeduplicator'
+import { deduplicateCallActivities, countRealCalls } from '@/lib/callDeduplicator'
 import { 
   ResponsiveContainer, 
   BarChart, 
@@ -128,12 +128,29 @@ function ActivityLogContent() {
       })
       setLeadsMap(lMap)
 
-      // 3. Fetch Activities (all records, ordered by time DESC)
-      const { data: actsData } = await supabase
-        .from('activities')
-        .select('*')
-        .order('time', { ascending: false })
-        .limit(400)
+      // 3. Fetch general activities + ALL recent CallHippo call activities so bulk reassignments never hide calls
+      const [{ data: generalActs }, { data: callActs }] = await Promise.all([
+        supabase
+          .from('activities')
+          .select('*')
+          .order('time', { ascending: false })
+          .limit(400),
+        supabase
+          .from('activities')
+          .select('*')
+          .eq('type', 'call')
+          .order('time', { ascending: false })
+          .limit(1000)
+      ])
+
+      // Merge unique activities by id
+      const mergedMap = new Map<string, any>()
+      ;[...(generalActs || []), ...(callActs || [])].forEach(a => {
+        if (a?.id && !mergedMap.has(a.id)) mergedMap.set(a.id, a)
+      })
+      const actsData = Array.from(mergedMap.values()).sort(
+        (a, b) => new Date(b.time || 0).getTime() - new Date(a.time || 0).getTime()
+      )
 
       // 4. Fetch User Sessions
       const { data: sessData } = await supabase
@@ -150,11 +167,12 @@ function ActivityLogContent() {
         userDict[u.id] = u
       })
 
-      // Calculate Counselor Presence & Today Stats
-      const todayStr = new Date().toISOString().split('T')[0]
+      // Calculate Counselor Presence & Today Stats using local browser day
+      const todayDateStr = new Date().toDateString()
+      const todayIsoPrefix = new Date().toLocaleDateString('en-CA')
       const presences: UserPresence[] = usersList.map(u => {
         const userActs = actsList.filter(a => a.user_id === u.id)
-        const todayActs = userActs.filter(a => a.time && a.time.startsWith(todayStr))
+        const todayActs = userActs.filter(a => a.time && new Date(a.time).toDateString() === todayDateStr)
         // Accurate call count matching CallHippo's Agent Performance Report
         const todayCalls = countRealCalls(todayActs)
 
@@ -168,8 +186,8 @@ function ActivityLogContent() {
         }
 
         // Today first login
-        const todayLogins = userActs.filter(a => a.type === 'login' && a.time?.startsWith(todayStr))
-        const firstLogin = todayLogins.length > 0 ? todayLogins[todayLogins.length - 1].time : (u.last_login_at?.startsWith(todayStr) ? u.last_login_at : null)
+        const todayLogins = userActs.filter(a => a.type === 'login' && a.time && new Date(a.time).toDateString() === todayDateStr)
+        const firstLogin = todayLogins.length > 0 ? todayLogins[todayLogins.length - 1].time : (u.last_login_at?.startsWith(todayIsoPrefix) ? u.last_login_at : null)
 
         // Evaluate online/idle status
         let effectiveStatus = u.status || 'offline'
@@ -333,30 +351,33 @@ function ActivityLogContent() {
 
     const todayStr = new Date().toDateString()
 
-    activities.forEach(act => {
+    const todayActsAll = activities.filter(act => {
+      if (!act.time) return false
+      if (new Date(act.time).toDateString() !== todayStr) return false
+      if (selectedCounselorId !== 'all' && act.user_id !== selectedCounselorId) return false
+      return true
+    })
+
+    // Count strictly verified & deduplicated CallHippo calls per hour
+    deduplicateCallActivities(todayActsAll).forEach(act => {
       if (!act.time) return
-      const actDate = new Date(act.time)
-      if (actDate.toDateString() !== todayStr) return
-
-      // If counselor filtered, match counselor
-      if (selectedCounselorId !== 'all' && act.user_id !== selectedCounselorId) return
-
-      const hour = actDate.getHours()
-      let label = ''
+      const hour = new Date(act.time).getHours()
       if (hour >= 9 && hour <= 19) {
-        if (hour < 12) label = `${hour} AM`
-        else if (hour === 12) label = '12 PM'
-        else label = `${hour - 12} PM`
+        const label = hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`
+        if (dataMap[label]) dataMap[label].calls += 1
       }
+    })
 
-      if (label && dataMap[label]) {
-        const typeNorm = act.type?.toLowerCase() || ''
-        if (typeNorm === 'call') {
-          dataMap[label].calls += 1
-        } else if (typeNorm.includes('stage')) {
-          dataMap[label].stageChanges += 1
-        } else {
-          dataMap[label].other += 1
+    todayActsAll.forEach(act => {
+      if (!act.time) return
+      const typeNorm = act.type?.toLowerCase() || ''
+      if (typeNorm === 'call') return
+      const hour = new Date(act.time).getHours()
+      if (hour >= 9 && hour <= 19) {
+        const label = hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`
+        if (dataMap[label]) {
+          if (typeNorm.includes('stage')) dataMap[label].stageChanges += 1
+          else dataMap[label].other += 1
         }
       }
     })
@@ -373,7 +394,7 @@ function ActivityLogContent() {
   const counselorMatrix = useMemo(() => {
     return counselors.map(c => {
       const cActs = activities.filter(a => a.user_id === c.id)
-      const calls = cActs.filter(a => a.type?.toLowerCase() === 'call')
+      const calls = deduplicateCallActivities(cActs)
       const connected = calls.filter(a => a.outcome?.toLowerCase() === 'connected').length
       const stageChanges = cActs.filter(a => a.type?.toLowerCase().includes('stage')).length
       const assignments = cActs.filter(a => a.type?.toLowerCase() === 'assignment').length

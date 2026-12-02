@@ -810,20 +810,11 @@ function LeadsContent() {
     }).eq('id', leadId)
 
     if (val) {
-      const isUnanswered = ['No Answer', 'Busy', 'Not Connected', 'Not connected'].includes(val)
-      const leadItem = leads.find(l => l.id === leadId)
-      if (isUnanswered && leadItem) {
-        const newAttempts = (leadItem.attempts || 0) + 1
-        await supabase.from('leads').update({ attempts: newAttempts }).eq('id', leadId)
-        setLeads(prev => prev.map(l => l.id === leadId ? { ...l, attempts: newAttempts } : l))
-      }
-
       await supabase.from('activities').insert([{
         lead: leadId,
         user_id: user?.id,
-        type: 'call',
-        outcome: val,
-        text: `Call outcome marked as ${val}`,
+        type: 'note',
+        text: `Manual outcome note updated to ${val}`,
         time: nowIso
       }])
     }

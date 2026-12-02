@@ -256,24 +256,23 @@ export default function RemindersPage() {
     // Manual only: do not auto-calculate or override date
   }
 
-  // Save Call & Advance Follow-up
+  // Save Note & Advance Follow-up (actual calls strictly logged via CallHippo)
   const handleSaveCallAndAdvance = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedLeadForCall) return
     setSavingAction(true)
 
     const nextFollowUpIso = customNextDate ? new Date(customNextDate).toISOString() : null
-    const newAttempts = (selectedLeadForCall.attempts || 0) + 1
+    const newAttempts = selectedLeadForCall.attempts || 0
 
-    // 1. Log Call Activity
+    // 1. Log Note Activity without inflating CallHippo call counts
     await supabase.from('activities').insert([
       {
         lead: selectedLeadForCall.id,
         user_id: user?.id,
-        type: 'call',
-        outcome: callOutcome,
-        text: `Call logged from Follow-up Reminders. Outcome: ${callOutcome}. ${
-          callNote ? `Notes: ${callNote}` : ''
+        type: 'note',
+        text: `Follow-up Reminder note (${callOutcome}).${
+          callNote ? ` Notes: ${callNote}` : ''
         }`,
         time: new Date().toISOString(),
       },

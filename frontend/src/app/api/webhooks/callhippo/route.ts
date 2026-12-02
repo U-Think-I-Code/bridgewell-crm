@@ -223,32 +223,44 @@ export async function POST(request: NextRequest) {
     const matchedLead = leads && leads.length > 0 ? leads[0] : null
 
     // 1. Identify counselor/agent user ID accurately from CallHippo agent email or name
-    let counselorUserId = matchedLead?.owner_id || null
-    if (agentEmail) {
-      try {
-        const { data: agentUser } = await supabase
-          .from('users')
-          .select('id')
-          .ilike('email', agentEmail.trim())
-          .limit(1)
-          .maybeSingle()
-        if (agentUser?.id) {
-          counselorUserId = agentUser.id
+    let counselorUserId: string | null = null
+    try {
+      const { data: crmUsers } = await supabase.from('users').select('id, name, email')
+      const emailMap = new Map<string, string>()
+      const nameMap = new Map<string, string>()
+      ;(crmUsers || []).forEach(u => {
+        if (u.email) emailMap.set(u.email.toLowerCase().trim(), u.id)
+        if (u.name) nameMap.set(u.name.toLowerCase().trim(), u.id)
+      })
+
+      const normEmail = agentEmail.toLowerCase().trim()
+      if (normEmail && emailMap.has(normEmail)) {
+        counselorUserId = emailMap.get(normEmail)!
+      } else if (agentName && agentName !== 'Counselor') {
+        const lowerName = agentName.toLowerCase().trim()
+        if (nameMap.has(lowerName)) {
+          counselorUserId = nameMap.get(lowerName)!
+        } else {
+          const firstToken = lowerName.split(/\s+/)[0]
+          if (firstToken && nameMap.has(firstToken)) {
+            counselorUserId = nameMap.get(firstToken)!
+          }
         }
-      } catch {}
+      }
+    } catch {}
+
+    // Ignore calls from explicit external CallHippo agency emails not in Bridgewell CRM
+    if (agentEmail && !counselorUserId) {
+      return NextResponse.json({
+        success: true,
+        ignored: true,
+        message: `Ignored webhook for non-CRM CallHippo user (${agentEmail})`,
+      })
     }
-    if (!counselorUserId && agentName && agentName !== 'Counselor') {
-      try {
-        const { data: agentUser } = await supabase
-          .from('users')
-          .select('id')
-          .ilike('name', `%${agentName.trim()}%`)
-          .limit(1)
-          .maybeSingle()
-        if (agentUser?.id) {
-          counselorUserId = agentUser.id
-        }
-      } catch {}
+
+    // Only fall back to lead owner if webhook payload omitted agentEmail altogether
+    if (!counselorUserId && !agentEmail && matchedLead?.owner_id) {
+      counselorUserId = matchedLead.owner_id
     }
 
     if (!matchedLead) {
@@ -279,22 +291,51 @@ export async function POST(request: NextRequest) {
           callSid ? `• CallSID: ${callSid}` : null,
         ].filter(Boolean).join('\n')
 
-        // De-duplicate if webhook sends multiple events (e.g. answered + completed) for the same unmatched destination
-        const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString()
-        const { data: recentUnmatchedActs } = await supabase
-          .from('activities')
-          .select('id')
-          .eq('user_id', counselorUserId)
-          .eq('type', 'call')
-          .ilike('text', `%${rawPhone}%`)
-          .gte('time', fiveMinutesAgo)
-          .limit(1)
+        let existingUnmatchedId: string | null = null
+        if (callSid) {
+          const { data: bySid } = await supabase
+            .from('activities')
+            .select('id')
+            .eq('type', 'call')
+            .ilike('text', `%CallSID: ${callSid}%`)
+            .limit(1)
+          if (bySid && bySid.length > 0) existingUnmatchedId = bySid[0].id
+        }
 
-        if (recentUnmatchedActs && recentUnmatchedActs.length > 0) {
+        if (!existingUnmatchedId) {
+          const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+          const { data: recentUnmatchedActs } = await supabase
+            .from('activities')
+            .select('id, text')
+            .eq('user_id', counselorUserId)
+            .eq('type', 'call')
+            .ilike('text', `%${rawPhone}%`)
+            .gte('time', fiveMinutesAgo)
+            .limit(5)
+
+          const compat = (recentUnmatchedActs || []).find(a => {
+            const aSid = (a.text || '').match(/CallSID:\s*([A-Za-z0-9_-]+)/i)?.[1]
+            return !aSid || (callSid && aSid === callSid)
+          })
+          if (compat) {
+            // Never downgrade a CallSID row using an un-SID'd webhook
+            if (!callSid && (compat.text || '').includes('CallSID:')) {
+              return NextResponse.json({
+                success: true,
+                matched: false,
+                deduplicated: true,
+                message: `Skipped duplicate un-SID webhook for ${rawPhone}`
+              })
+            }
+            existingUnmatchedId = compat.id
+          }
+        }
+
+        if (existingUnmatchedId) {
           await supabase.from('activities').update({
             outcome,
             text: unmatchedActivityText
-          }).eq('id', recentUnmatchedActs[0].id)
+          }).eq('id', existingUnmatchedId)
         } else {
           await supabase.from('activities').insert([{
             lead: null,
@@ -315,7 +356,7 @@ export async function POST(request: NextRequest) {
       })
     }
 
-    // 2. Log Activity to Student Timeline (de-duplicate against frontend call timer)
+    // 2. Log Activity to Student Timeline (match strictly by CallSID first to prevent overwriting other calls)
     const activityText = [
       `🎙️ CallHippo Call Logged (${outcome})`,
       `• Call Duration: ${formatCallDuration(durationSeconds)}`,
@@ -328,38 +369,80 @@ export async function POST(request: NextRequest) {
       callSid ? `• CallSID: ${callSid}` : null,
     ].filter(Boolean).join('\n')
 
-    // Check if an in-progress or recent call activity already exists for this lead within last 15 minutes
-    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString()
-    const { data: existingCallActs } = await supabase
-      .from('activities')
-      .select('id, text')
-      .eq('lead', matchedLead.id)
-      .eq('type', 'call')
-      .gte('time', fifteenMinutesAgo)
-      .order('time', { ascending: false })
-      .limit(1)
+    let matchedAct: { id: string; user_id: string | null; text: string | null } | null = null
+    if (callSid) {
+      const { data: bySid } = await supabase
+        .from('activities')
+        .select('id, user_id, text')
+        .eq('type', 'call')
+        .ilike('text', `%CallSID: ${callSid}%`)
+        .limit(1)
+      if (bySid && bySid.length > 0) {
+        matchedAct = bySid[0]
+      }
+    }
 
-    if (existingCallActs && existingCallActs.length > 0) {
-      // Merge official CallHippo details into existing activity so no duplicate record is created!
+    if (!matchedAct) {
+      const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString()
+      const { data: recentActs } = await supabase
+        .from('activities')
+        .select('id, user_id, text')
+        .eq('lead', matchedLead.id)
+        .eq('type', 'call')
+        .gte('time', fifteenMinutesAgo)
+        .order('time', { ascending: false })
+        .limit(10)
+
+      const sidActs = (recentActs || []).filter(a => /CallSID:/i.test(a.text || ''))
+
+      // If this webhook has no CallSID and a verified CallSID call already exists recently, do NOT overwrite or duplicate!
+      if (!callSid && sidActs.length > 0) {
+        return NextResponse.json({
+          success: true,
+          matched: true,
+          deduplicated: true,
+          lead_id: matchedLead.id,
+          lead_name: matchedLead.name,
+          message: `Skipped un-SID duplicate webhook because CallSID activity already exists for ${matchedLead.name}`
+        })
+      }
+
+      // Otherwise only upgrade an un-SID'd CallHippo row (never overwrite a different CallSID)
+      const unSidAct = (recentActs || []).find(
+        a => !/CallSID:/i.test(a.text || '') && (a.text || '').includes('CallHippo Call Logged')
+      )
+      if (unSidAct) {
+        matchedAct = unSidAct
+      }
+    }
+
+    let didInsertNewCall = false
+    if (matchedAct) {
+      // Preserve verified agent user_id if the incoming webhook omitted agent details
+      const resolvedUserId =
+        agentEmail || (agentName && agentName !== 'Counselor')
+          ? (counselorUserId || matchedAct.user_id)
+          : (matchedAct.user_id || counselorUserId)
+
       await supabase.from('activities').update({
-        outcome: outcome,
+        outcome,
         text: activityText,
-        user_id: counselorUserId,
-        time: new Date().toISOString()
-      }).eq('id', existingCallActs[0].id)
+        user_id: resolvedUserId,
+      }).eq('id', matchedAct.id)
     } else {
       await supabase.from('activities').insert([{
         lead: matchedLead.id,
         user_id: counselorUserId,
         type: 'call',
-        outcome: outcome,
+        outcome,
         text: activityText,
         time: new Date().toISOString()
       }])
+      didInsertNewCall = true
     }
 
-    // 2. Update Lead record (attempts, outcome, last contact)
-    const newAttempts = (matchedLead.attempts || 0) + 1
+    // 2. Update Lead record (only increment attempts when inserting a brand-new call row)
+    const newAttempts = didInsertNewCall ? (matchedLead.attempts || 0) + 1 : (matchedLead.attempts || 0)
     const nowIso = new Date().toISOString()
     const updatePayload: Record<string, any> = {
       last_call_outcome: outcome,

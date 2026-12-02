@@ -16,6 +16,7 @@ import { formatCountryBadge, inferCountryFromPhone, resolveCountryName } from '@
 import { getLeadServiceType } from '@/lib/leadTypeHelper'
 import { canManageLeads, isCounselor, isTeamLeader, getAssignableCounselors, getAllowedOwnerIds } from '@/lib/teamHelper'
 import { formatLastCall } from '@/lib/lastCallHelper'
+import { deduplicateCallActivities } from '@/lib/callDeduplicator'
 
 function getLeadCampaignDetails(lead: any): { key: string, label: string, value: string, type: 'yes' | 'no' | 'campus' | 'program' | 'text' }[] {
   if (!lead) return []
@@ -678,72 +679,19 @@ export default function LeadProfile() {
       country: lead.country,
       line: targetLine || resolvedLine
     })
-
-    try {
-      const { data: actData } = await supabase
-        .from('activities')
-        .insert([
-          {
-            lead: id,
-            user_id: currentUser?.id || lead?.owner_id,
-            type: 'call',
-            outcome: 'Calling',
-            text: `📞 Calling via CallHippo [${lineLabel}]... (Call in progress)`,
-            time: new Date().toISOString()
-          }
-        ])
-        .select()
-        .single()
-
-      if (actData?.id) {
-        activeCallActIdRef.current = actData.id
-      }
-      fetchLeadAndActivities()
-    } catch (err) {
-      console.error('Error logging call initiation:', err)
-    }
+    void popup
   }
 
   const handleCallEnded = async (explicitOutcome?: string) => {
     if (!callStartTimeRef.current) return
-    const elapsedSecs = Math.max(1, Math.round((Date.now() - callStartTimeRef.current) / 1000))
-    const formattedDuration = formatCallDuration(elapsedSecs)
-    const outcome = explicitOutcome || 'No Answer'
-    const actId = activeCallActIdRef.current
-
     callStartTimeRef.current = null
     activeCallActIdRef.current = null
     setActiveCallTimer(null)
 
+    if (!explicitOutcome) return
+    const outcome = explicitOutcome
+
     try {
-      const lineLabel = lineConfig.activeLine === 'usa' ? 'USA Line (+1)' : 'UK Line (+44)'
-      const newText = `📞 CallHippo Call [${lineLabel}] (${outcome})\n• Outcome: ${outcome}\n• Duration: ${formattedDuration} (${elapsedSecs}s)`
-
-      if (actId) {
-        await supabase
-          .from('activities')
-          .update({
-            outcome,
-            text: newText,
-            time: new Date().toISOString()
-          })
-          .eq('id', actId)
-      } else {
-        await supabase.from('activities').insert([
-          {
-            lead: id,
-            user_id: currentUser?.id || lead?.owner_id,
-            type: 'call',
-            outcome,
-            text: newText,
-            time: new Date().toISOString()
-          }
-        ])
-      }
-
-      // Every call attempt increments total attempts
-      const newAttempts = (lead?.attempts || 0) + 1
-
       const stageUpdates: Record<string, any> = {}
       if ((outcome === 'Ringing' || outcome === 'No Answer') && (!lead?.stage || lead.stage === 'New' || lead.stage === 'Attempted contact')) {
         stageUpdates.stage = 'Ringing'
@@ -759,20 +707,12 @@ export default function LeadProfile() {
         }
       }
 
-      await supabase
-        .from('leads')
-        .update({
-          last_call_outcome: outcome,
-          attempts: newAttempts,
-          ...stageUpdates,
-          metadata: {
-            ...(lead?.metadata || {}),
-            last_call_duration: formattedDuration,
-            last_call_outcome: outcome,
-            last_call_at: new Date().toISOString()
-          }
-        })
-        .eq('id', id)
+      if (Object.keys(stageUpdates).length > 0) {
+        await supabase
+          .from('leads')
+          .update(stageUpdates)
+          .eq('id', id)
+      }
 
       fetchLeadAndActivities()
     } catch (err) {
@@ -782,46 +722,35 @@ export default function LeadProfile() {
 
   const logCallOutcome = async (outcome: string) => {
     setSavingAction(true)
-    // Every logged call increments total attempts
-    const newAttempts = (lead.attempts || 0) + 1
+    activeCallActIdRef.current = null
 
-    const actId = activeCallActIdRef.current
-    const callText = note 
-      ? `Call logged (${outcome}).\n\n--- Call Notes ---\n${note}`
-      : `Call logged. Outcome: ${outcome}.`
-
-    if (actId) {
-      await supabase.from('activities').update({
-        outcome: outcome,
-        text: callText,
-        time: new Date().toISOString()
-      }).eq('id', actId)
-    } else {
+    // Save disposition/note purely as a timeline 'note' so CallHippo remains the sole source of 'call' counts
+    if (note && note.trim()) {
       await supabase.from('activities').insert([
-        { 
-          lead: id, 
-          user_id: currentUser?.id || lead?.owner_id, 
-          type: 'call', 
-          outcome: outcome,
-          text: callText, 
-          time: new Date().toISOString() 
+        {
+          lead: id,
+          user_id: currentUser?.id || lead?.owner_id,
+          type: 'note',
+          text: `Note (${outcome}):\n${note.trim()}`,
+          time: new Date().toISOString()
         }
       ])
     }
 
     // Only set next_follow_up if the counselor MANUALLY selected one in the input; never auto-calculate
     const nextFollowUpIso = followUpDate ? new Date(followUpDate).toISOString() : (lead?.next_follow_up || null)
-    const nowIso = new Date().toISOString()
 
-    const updateLeadData: any = { 
-      attempts: newAttempts,
-      last_call_outcome: outcome,
+    const updateLeadData: any = {
       next_follow_up: nextFollowUpIso,
-      metadata: {
-        ...(lead?.metadata || {}),
-        last_call_at: nowIso,
-        last_call_outcome: outcome
-      }
+      ...(note && note.trim()
+        ? {
+            metadata: {
+              ...(lead?.metadata || {}),
+              notes: note.trim(),
+              student_profile: note.trim()
+            }
+          }
+        : {})
     }
 
     // Direct synchronization: Call Outcome directly drives Stage so counselors don't have to select both!
@@ -871,6 +800,8 @@ export default function LeadProfile() {
 
     setLead((prev: any) => ({ ...prev, ...updateLeadData }))
 
+    const isUnanswered = ['No Answer', 'Busy', 'Not Connected', 'Not connected', 'Ringing'].includes(outcome)
+    const newAttempts = lead?.attempts || 0
     if (isUnanswered && newAttempts >= 6) {
       if (confirm(`This lead has been unresponsive ${newAttempts} times. The system suggests marking them as 'Not Reachable'. Would you like to update the stage now?`)) {
         await supabase.from('leads').update({ stage: 'Not reachable' }).eq('id', id)
@@ -1763,8 +1694,8 @@ export default function LeadProfile() {
 
               {/* Call Count Badge (Prominently shows how many times this lead was called so counselors don't call repeatedly) */}
               {(() => {
-                const callActivities = activities.filter(a => a.type === 'call')
-                const totalCalls = Math.max(callActivities.length, lead?.attempts || 0)
+                const callActivities = deduplicateCallActivities(activities)
+                const totalCalls = callActivities.length
 
                 const todayStart = new Date()
                 todayStart.setHours(0, 0, 0, 0)
@@ -2090,8 +2021,8 @@ export default function LeadProfile() {
 
           {/* High Call Count Alert Banner (Prevents repeatedly calling) */}
           {(() => {
-            const callActs = activities.filter(a => a.type === 'call')
-            const totalCalls = Math.max(callActs.length, lead?.attempts || 0)
+            const callActs = deduplicateCallActivities(activities)
+            const totalCalls = callActs.length
             if (totalCalls < 3) return null
             return (
               <div className="flex items-center gap-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 shadow-2xs mb-2">

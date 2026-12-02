@@ -109,27 +109,35 @@ function TodayCallsContent() {
     setLoading(true)
 
     try {
-      // 1. Fetch Call Activities (up to 3000 calls)
-      let actQuery = supabase
-        .from('activities')
-        .select('id, lead, user_id, outcome, time, text')
-        .eq('type', 'call')
-        .order('time', { ascending: false })
-        .limit(3000)
+      // 1. Fetch Call Activities paginated in 1000-row batches (bypasses Supabase 1000-row cap)
+      const callActs: any[] = []
+      for (let offset = 0; offset < 5000; offset += 1000) {
+        let actQuery = supabase
+          .from('activities')
+          .select('id, lead, user_id, outcome, time, text')
+          .eq('type', 'call')
+          .order('time', { ascending: false })
+          .range(offset, offset + 999)
 
-      // Role Scoping: counselors see only their own calls, team leaders see their team
-      if (isCounselor(user)) {
-        actQuery = actQuery.eq('user_id', user.id)
-      } else if (isTeamLeader(user)) {
-        const meta = parseUserTeamMeta(user?.languages)
-        const allowedIds = new Set<string>(meta.member_ids || [])
-        if (user?.id) allowedIds.add(user.id)
-        actQuery = actQuery.in('user_id', Array.from(allowedIds))
+        // Role Scoping: counselors see only their own calls, team leaders see their team
+        if (isCounselor(user)) {
+          actQuery = actQuery.eq('user_id', user.id)
+        } else if (isTeamLeader(user)) {
+          const meta = parseUserTeamMeta(user?.languages)
+          const allowedIds = new Set<string>(meta.member_ids || [])
+          if (user?.id) allowedIds.add(user.id)
+          actQuery = actQuery.in('user_id', Array.from(allowedIds))
+        }
+
+        const { data: actData, error: actError } = await actQuery
+        if (actError) {
+          console.error('Error fetching activities:', actError)
+          break
+        }
+        if (!actData || actData.length === 0) break
+        callActs.push(...actData)
+        if (actData.length < 1000) break
       }
-
-      const { data: actData, error: actError } = await actQuery
-      if (actError) console.error('Error fetching activities:', actError)
-      const callActs = actData || []
       setActivities(callActs)
 
       // 2. Fetch exact leads referenced in callActs (in batches of 200 to bypass Supabase 1000-row cap!)

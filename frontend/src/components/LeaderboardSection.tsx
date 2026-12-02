@@ -106,22 +106,28 @@ export default function LeaderboardSection() {
       const { data: counselorsData } = await counselorsQuery
       const counselors = counselorsData || []
 
-      // 2. Fetch leads based on role permissions
-      let leadsQuery = supabase
-        .from('leads')
-        .select('id, owner_id, stage, priority, last_call_outcome, attempts, created_at')
+      // 2. Fetch ALL leads based on role permissions (paginated in 1000-row batches)
+      const leads: any[] = []
+      for (let offset = 0; offset < 10000; offset += 1000) {
+        let leadsQuery = supabase
+          .from('leads')
+          .select('id, owner_id, stage, priority, last_call_outcome, attempts, created_at')
+          .range(offset, offset + 999)
 
-      if (userIsCounselor) {
-        leadsQuery = leadsQuery.eq('owner_id', currentUser.id)
-      } else if (userIsTL) {
-        const meta = parseUserTeamMeta(currentUser?.languages)
-        const allowedIds = new Set<string>(meta.member_ids || [])
-        allowedIds.add(currentUser.id)
-        leadsQuery = leadsQuery.in('owner_id', Array.from(allowedIds))
+        if (userIsCounselor) {
+          leadsQuery = leadsQuery.eq('owner_id', currentUser.id)
+        } else if (userIsTL) {
+          const meta = parseUserTeamMeta(currentUser?.languages)
+          const allowedIds = new Set<string>(meta.member_ids || [])
+          allowedIds.add(currentUser.id)
+          leadsQuery = leadsQuery.in('owner_id', Array.from(allowedIds))
+        }
+
+        const { data: leadsBatch } = await leadsQuery
+        if (!leadsBatch || leadsBatch.length === 0) break
+        leads.push(...leadsBatch)
+        if (leadsBatch.length < 1000) break
       }
-
-      const { data: leadsData } = await leadsQuery
-      const leads = leadsData || []
 
       // Map lead ID to owner_id for fallback activity matching
       const leadOwnerMap: Record<string, string> = {}
@@ -144,28 +150,34 @@ export default function LeaderboardSection() {
         startTimeISO = startOfWeek.toISOString()
       }
 
-      // 4. Fetch activities for the timeframe based on role permissions
-      let actQuery = supabase
-        .from('activities')
-        .select('id, user_id, lead, type, outcome, text, time')
-        .eq('type', 'call')
-        .order('time', { ascending: false })
+      // 4. Fetch ALL call activities for the timeframe (paginated in 1000-row batches)
+      const activities: any[] = []
+      for (let offset = 0; offset < 10000; offset += 1000) {
+        let actQuery = supabase
+          .from('activities')
+          .select('id, user_id, lead, type, outcome, text, time')
+          .eq('type', 'call')
+          .order('time', { ascending: false })
+          .range(offset, offset + 999)
 
-      if (userIsCounselor) {
-        actQuery = actQuery.eq('user_id', currentUser.id)
-      } else if (userIsTL) {
-        const meta = parseUserTeamMeta(currentUser?.languages)
-        const allowedIds = new Set<string>(meta.member_ids || [])
-        allowedIds.add(currentUser.id)
-        actQuery = actQuery.in('user_id', Array.from(allowedIds))
+        if (userIsCounselor) {
+          actQuery = actQuery.eq('user_id', currentUser.id)
+        } else if (userIsTL) {
+          const meta = parseUserTeamMeta(currentUser?.languages)
+          const allowedIds = new Set<string>(meta.member_ids || [])
+          allowedIds.add(currentUser.id)
+          actQuery = actQuery.in('user_id', Array.from(allowedIds))
+        }
+
+        if (startTimeISO) {
+          actQuery = actQuery.gte('time', startTimeISO)
+        }
+
+        const { data: actsBatch } = await actQuery
+        if (!actsBatch || actsBatch.length === 0) break
+        activities.push(...actsBatch)
+        if (actsBatch.length < 1000) break
       }
-
-      if (startTimeISO) {
-        actQuery = actQuery.gte('time', startTimeISO)
-      }
-
-      const { data: actsData } = await actQuery
-      const activities = actsData || []
 
       // Also get today's start for active_now / active_today calculations
       const startOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0).getTime()
