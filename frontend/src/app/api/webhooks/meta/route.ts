@@ -41,9 +41,17 @@ function verifyMetaSignature(rawBody: string, signatureHeader: string | null, ap
  * 2. Or checks `x-hub-signature-256` HMAC against META_APP_SECRET (direct Meta Graph webhook)
  * 3. In dev mode without secrets, allows with warning; in production, strictly rejects unauthorized requests
  */
-function verifyWebhookAuth(request: NextRequest, rawBody: string): { authorized: boolean; reason?: string } {
+async function verifyWebhookAuth(request: NextRequest, rawBody: string): Promise<{ authorized: boolean; reason?: string }> {
   const sharedSecret = process.env.META_WEBHOOK_SHARED_SECRET || SHARED_SECRET
-  const appSecret = process.env.META_APP_SECRET || APP_SECRET
+  let appSecret = (process.env.META_APP_SECRET || APP_SECRET || '').trim()
+  if (!appSecret) {
+    try {
+      const cfg = await resolveMetaConfig()
+      if (typeof cfg.adminMeta?.meta_app_secret === 'string') {
+        appSecret = cfg.adminMeta.meta_app_secret.trim()
+      }
+    } catch {}
+  }
 
   // 1. Shared secret check (Zapier, Relay, or Custom Webhooks)
   const headerSecret = request.headers.get('x-webhook-secret')
@@ -200,7 +208,7 @@ export async function POST(request: NextRequest) {
     const rawBody = await request.text()
 
     // 1. Verify Authentication (Secret Header or HMAC Signature)
-    const auth = verifyWebhookAuth(request, rawBody)
+    const auth = await verifyWebhookAuth(request, rawBody)
     if (!auth.authorized) {
       console.warn('[Meta Webhook] Rejected unauthorized POST:', auth.reason)
       return NextResponse.json({ error: auth.reason || 'Unauthorized' }, { status: 401 })

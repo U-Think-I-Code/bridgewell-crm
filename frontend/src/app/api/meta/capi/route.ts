@@ -101,28 +101,10 @@ export async function POST(request: NextRequest) {
     if (action === 'save_config') {
       const cleanToken = (accessToken || '').trim()
       const cleanDataset = (datasetId || '').trim() || '1035625342113755'
+      const cleanAppSecret = typeof body.appSecret === 'string' ? body.appSecret.trim() : ''
 
-      if (!cleanToken) {
-        return NextResponse.json({ success: false, error: 'Access Token is required' }, { status: 400 })
-      }
-
-      // First verify against Meta Graph API before saving!
-      const check = await verifyMetaCapiConnection({
-        datasetId: cleanDataset,
-        accessToken: cleanToken,
-      })
-
-      if (!check.valid) {
-        return NextResponse.json(
-          {
-            success: false,
-            valid: false,
-            error: check.error || 'Token verification failed against Meta Graph API',
-            errorCode: check.errorCode,
-            errorSubcode: check.errorSubcode,
-          },
-          { status: 400 }
-        )
+      if (!cleanToken && !cleanAppSecret) {
+        return NextResponse.json({ success: false, error: 'Access Token or App Secret is required' }, { status: 400 })
       }
 
       const cfg = await resolveMetaConfig()
@@ -130,12 +112,33 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: 'Admin user row not found in database' }, { status: 500 })
       }
 
+      if (cleanToken) {
+        // First verify against Meta Graph API before saving!
+        const check = await verifyMetaCapiConnection({
+          datasetId: cleanDataset,
+          accessToken: cleanToken,
+        })
+
+        if (!check.valid) {
+          return NextResponse.json(
+            {
+              success: false,
+              valid: false,
+              error: check.error || 'Token verification failed against Meta Graph API',
+              errorCode: check.errorCode,
+              errorSubcode: check.errorSubcode,
+            },
+            { status: 400 }
+          )
+        }
+      }
+
       const updatedLanguages = JSON.stringify({
         ...cfg.adminMeta,
         designation: cfg.adminMeta.designation || 'manager',
         meta_dataset_id: cleanDataset,
-        meta_access_token: cleanToken,
-        meta_token_updated_at: new Date().toISOString(),
+        ...(cleanToken ? { meta_access_token: cleanToken, meta_token_updated_at: new Date().toISOString() } : {}),
+        ...(cleanAppSecret ? { meta_app_secret: cleanAppSecret } : {}),
       })
 
       const { error: upErr } = await supabase
@@ -147,13 +150,14 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: upErr.message }, { status: 500 })
       }
 
+      const verified = await verifyMetaCapiConnection()
       return NextResponse.json({
         success: true,
-        valid: true,
+        valid: verified.valid,
         datasetId: cleanDataset,
-        datasetName: check.datasetName,
+        datasetName: verified.datasetName,
         source: 'database',
-        message: 'Meta CAPI Token verified with Meta Graph API and saved permanently.',
+        message: 'Meta CAPI / Webhook configuration verified and saved permanently.',
       })
     }
 
