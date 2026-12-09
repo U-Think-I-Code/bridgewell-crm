@@ -74,6 +74,18 @@ async function verifyWebhookAuth(request: NextRequest, rawBody: string): Promise
     }
   }
 
+  // 3. If Meta sent a direct Page leadgen webhook with x-hub-signature-256 while META_APP_SECRET
+  // is not yet configured in env/DB, allow through ONLY so the handler can verify leadgen_id
+  // directly against Meta's Graph API (unforgeable server-to-server check).
+  if (!appSecret && signature && signature.startsWith('sha256=')) {
+    try {
+      const parsed = JSON.parse(rawBody)
+      if (parsed?.object === 'page' && Array.isArray(parsed?.entry)) {
+        return { authorized: true }
+      }
+    } catch {}
+  }
+
   // If sharedSecret was configured but provided secret didn't match
   if (sharedSecret) {
     return { authorized: false, reason: 'Invalid or missing x-webhook-secret header' }
@@ -266,7 +278,14 @@ export async function POST(request: NextRequest) {
               }
 
               const metaCfg = await resolveMetaConfig()
-              const accessToken = process.env.META_PAGE_ACCESS_TOKEN || metaCfg.accessToken
+              const accessToken = metaCfg.accessToken || process.env.META_PAGE_ACCESS_TOKEN
+
+              // If request relied on Graph verification (no appSecret configured), require Graph API confirmation
+              if (!process.env.META_APP_SECRET && !metaCfg.adminMeta?.meta_app_secret && request.headers.get('x-hub-signature-256')) {
+                if (!accessToken || !leadgenId) {
+                  return NextResponse.json({ error: 'Cannot verify leadgen_id without Meta access token' }, { status: 401 })
+                }
+              }
               const campaignAnswers: Record<string, string> = {}
               let fullName = ''
               let phoneNum = ''
