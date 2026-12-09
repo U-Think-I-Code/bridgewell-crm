@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase'
 export const dynamic = 'force-dynamic'
 import { normalizePhone, cleanPhoneE164 } from '@/lib/phoneHelper'
 import { notifyLeadAssigned } from '@/lib/notifications'
-import { sendMetaCrmEvent } from '@/lib/metaConversions'
+import { sendMetaCrmEvent, extractLeadgenId } from '@/lib/metaConversions'
 import crypto from 'crypto'
 
 // Verify token for Meta webhook handshake (configurable via env)
@@ -619,8 +619,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Meta leadgen_id, needed so later CRM stage events can be matched back to the lead ad
+    const leadgenId = extractLeadgenId({ raw: leadData.raw_meta })
+
     // Metadata payload to preserve all campaign, ad, form details & qualification answers
     const leadMetadata = {
+      leadgen_id: leadgenId,
       campaign_name: leadData.campaign_name || null,
       ad_name: leadData.ad_name || null,
       adset_name: leadData.adset_name || null,
@@ -707,7 +711,7 @@ export async function POST(request: NextRequest) {
     // 5. Send real-time Lead conversion event to Meta Conversions API (CAPI)
     sendMetaCrmEvent({
       eventName: 'Lead',
-      leadId: leadData.raw_meta?.leadgen_id,
+      leadId: leadgenId,
       crmLeadId: newLeadId,
       email: cleanEmail,
       phone: cleanPhone,
