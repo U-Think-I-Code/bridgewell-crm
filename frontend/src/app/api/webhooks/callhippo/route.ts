@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
+import { sendMetaCrmEvent, extractMetaLeadIdFromMetadata } from '@/lib/metaConversions'
 
 export const dynamic = 'force-dynamic'
 
@@ -74,7 +75,7 @@ export async function POST(request: NextRequest) {
   try {
     let body: any = {}
     const contentType = request.headers.get('content-type') || ''
-    
+
     if (contentType.includes('application/json')) {
       body = await request.json()
     } else if (contentType.includes('application/x-www-form-urlencoded')) {
@@ -95,15 +96,15 @@ export async function POST(request: NextRequest) {
     const payload = body?.data || body || {}
 
     // Extract student/contact phone number
-    const rawPhone = payload.customer_number || 
-                     payload.to || 
-                     payload.destination || 
-                     payload.recipient || 
-                     payload.contact_number || 
-                     payload.phone || 
-                     payload.contact_phone || 
-                     payload.from || 
-                     ''
+    const rawPhone = payload.customer_number ||
+      payload.to ||
+      payload.destination ||
+      payload.recipient ||
+      payload.contact_number ||
+      payload.phone ||
+      payload.contact_phone ||
+      payload.from ||
+      ''
 
     // Extract call duration in seconds (check talk_time first as it represents actual conversation time)
     let durationSeconds = 0
@@ -127,23 +128,23 @@ export async function POST(request: NextRequest) {
 
     // Extract Call Status / Outcome
     const rawStatus = (
-      payload.status || 
-      payload.call_status || 
-      payload.disposition || 
-      payload.call_disposition || 
-      payload.event || 
+      payload.status ||
+      payload.call_status ||
+      payload.disposition ||
+      payload.call_disposition ||
+      payload.event ||
       ''
     ).toLowerCase()
 
     const direction = payload.direction || payload.call_type || 'Outbound'
 
     // Extract Call Recording URL
-    const recordingUrl = payload.recording_url || 
-                         payload.call_recording_url || 
-                         payload.recording || 
-                         payload.media_url || 
-                         payload.audio_url || 
-                         ''
+    const recordingUrl = payload.recording_url ||
+      payload.call_recording_url ||
+      payload.recording ||
+      payload.media_url ||
+      payload.audio_url ||
+      ''
 
     // Extract Counselor / Agent details
     const agentEmail = payload.agent_email || payload.user_email || ''
@@ -158,17 +159,17 @@ export async function POST(request: NextRequest) {
     // In SIP/CallHippo, 'completed' merely means call session ended, NEVER that client picked up.
     let outcome = 'No Answer'
     if (
-      rawStatus.includes('busy') || 
-      rawStatus.includes('rejected') || 
+      rawStatus.includes('busy') ||
+      rawStatus.includes('rejected') ||
       rawStatus.includes('declined') ||
-      rawStatus.includes('failed') || 
+      rawStatus.includes('failed') ||
       rawStatus.includes('cancelled')
     ) {
       outcome = 'Busy'
     } else if (
-      rawStatus.includes('no-answer') || 
-      rawStatus.includes('no answer') || 
-      rawStatus.includes('missed') || 
+      rawStatus.includes('no-answer') ||
+      rawStatus.includes('no answer') ||
+      rawStatus.includes('missed') ||
       rawStatus.includes('unanswered') ||
       rawStatus.includes('ring') ||
       rawStatus.includes('machine') ||
@@ -204,14 +205,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Try finding lead using both last10 and last10NoTrunk
-    const orQuery = last10 === last10NoTrunk 
-      ? `phone.ilike.%${last10}%` 
+    const orQuery = last10 === last10NoTrunk
+      ? `phone.ilike.%${last10}%`
       : `phone.ilike.%${last10}%,phone.ilike.%${last10NoTrunk}%`
 
     // Find the student in Bridgewell CRM leads table
     const { data: leads, error: leadSearchError } = await supabase
       .from('leads')
-      .select('id, name, phone, attempts, stage, priority, owner_id, metadata')
+      .select('id, name, email, phone, country, attempts, stage, priority, owner_id, metadata')
       .or(orQuery)
       .limit(3)
 
@@ -228,10 +229,10 @@ export async function POST(request: NextRequest) {
       const { data: crmUsers } = await supabase.from('users').select('id, name, email')
       const emailMap = new Map<string, string>()
       const nameMap = new Map<string, string>()
-      ;(crmUsers || []).forEach(u => {
-        if (u.email) emailMap.set(u.email.toLowerCase().trim(), u.id)
-        if (u.name) nameMap.set(u.name.toLowerCase().trim(), u.id)
-      })
+        ; (crmUsers || []).forEach(u => {
+          if (u.email) emailMap.set(u.email.toLowerCase().trim(), u.id)
+          if (u.name) nameMap.set(u.name.toLowerCase().trim(), u.id)
+        })
 
       const normEmail = agentEmail.toLowerCase().trim()
       if (normEmail && emailMap.has(normEmail)) {
@@ -247,7 +248,7 @@ export async function POST(request: NextRequest) {
           }
         }
       }
-    } catch {}
+    } catch { }
 
     // Ignore calls from explicit external CallHippo agency emails not in Bridgewell CRM
     if (agentEmail && !counselorUserId) {
@@ -474,6 +475,20 @@ export async function POST(request: NextRequest) {
     // Only counselors assess and assign lead temperature (Hot, Warm, Cold).
 
     await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
+
+    if (updatePayload.stage === 'Connect 1' || updatePayload.stage === 'Connect 2' || updatePayload.stage === 'Connect 3' || updatePayload.stage === 'Call back') {
+      const eventName = updatePayload.stage === 'Call back' ? 'Schedule' : 'Contact'
+      sendMetaCrmEvent({
+        eventName,
+        leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),
+        crmLeadId: matchedLead.id,
+        name: matchedLead.name,
+        email: matchedLead.email,
+        phone: matchedLead.phone,
+        country: matchedLead.country,
+        stage: updatePayload.stage,
+      }).catch(() => {})
+    }
 
     return NextResponse.json({
       success: true,

@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { sendMetaCrmEvent, extractMetaLeadIdFromMetadata } from './metaConversions'
 
 export interface CallHippoSyncResult {
   success: boolean
@@ -316,7 +317,7 @@ export async function syncCallHippoCalls(options?: {
         const orExpr = chunk.map(v => `phone.ilike.%${v}%`).join(',')
         const { data: leadsChunk } = await supabase
           .from('leads')
-          .select('id, name, phone, attempts, stage, priority, owner_id, metadata')
+          .select('id, name, email, phone, country, attempts, stage, priority, owner_id, metadata')
           .or(orExpr)
         if (leadsChunk) matchedLeadsList.push(...leadsChunk)
       }
@@ -696,6 +697,20 @@ export async function syncCallHippoCalls(options?: {
           }
 
           await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
+
+          if (updatePayload.stage === 'Connect 1' || updatePayload.stage === 'Call back') {
+            const eventName = updatePayload.stage === 'Call back' ? 'Schedule' : 'Contact'
+            sendMetaCrmEvent({
+              eventName,
+              leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),
+              crmLeadId: matchedLead.id,
+              name: matchedLead.name,
+              email: matchedLead.email,
+              phone: matchedLead.phone,
+              country: matchedLead.country,
+              stage: updatePayload.stage,
+            }).catch(() => {})
+          }
 
           leadMutationState.set(matchedLead.id, {
             ...matchedLead,

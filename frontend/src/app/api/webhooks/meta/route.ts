@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase'
 export const dynamic = 'force-dynamic'
 import { normalizePhone, cleanPhoneE164 } from '@/lib/phoneHelper'
 import { notifyLeadAssigned } from '@/lib/notifications'
-import { sendMetaCrmEvent } from '@/lib/metaConversions'
+import { sendMetaCrmEvent, resolveMetaConfig, extractMetaLeadIdFromMetadata } from '@/lib/metaConversions'
 import crypto from 'crypto'
 
 // Verify token for Meta webhook handshake (configurable via env)
@@ -253,7 +253,8 @@ export async function POST(request: NextRequest) {
                 continue
               }
 
-              const accessToken = process.env.META_PAGE_ACCESS_TOKEN
+              const metaCfg = await resolveMetaConfig()
+              const accessToken = process.env.META_PAGE_ACCESS_TOKEN || metaCfg.accessToken
               const campaignAnswers: Record<string, string> = {}
               let fullName = ''
               let phoneNum = ''
@@ -705,10 +706,16 @@ export async function POST(request: NextRequest) {
     ])
 
     // 5. Send real-time Lead conversion event to Meta Conversions API (CAPI)
+    const metaLeadId =
+      leadData.raw_meta?.leadgen_id ||
+      leadData.raw_meta?.leadgenId ||
+      extractMetaLeadIdFromMetadata(leadMetadata)
+
     sendMetaCrmEvent({
       eventName: 'Lead',
-      leadId: leadData.raw_meta?.leadgen_id,
+      leadId: metaLeadId,
       crmLeadId: newLeadId,
+      name: leadData.name,
       email: cleanEmail,
       phone: cleanPhone,
       country: targetCountry,

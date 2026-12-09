@@ -1,18 +1,95 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sendMetaCrmEvent } from '@/lib/metaConversions'
+import {
+  sendMetaCrmEvent,
+  verifyMetaCapiConnection,
+  resolveMetaConfig,
+  extractMetaLeadIdFromMetadata,
+} from '@/lib/metaConversions'
 import { supabase } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(request: NextRequest) {
+export function mapStageToMetaEvent(stage?: string | null): string | null {
+  switch (stage) {
+    case 'Connected':
+    case 'Connect 1':
+    case 'Connected 1':
+    case 'Connect 2':
+    case 'Connected 2':
+    case 'Connect 3':
+    case 'Connected 3':
+      return 'Contact'
+    case 'Call back':
+      return 'Schedule'
+    case 'Qualified':
+    case 'Counselling done':
+    case 'Future prospect':
+      return 'Qualified'
+    case 'Documents in progress':
+    case 'Application submitted':
+      return 'SubmitApplication'
+    case 'Offer received':
+    case 'Enrolled':
+      return 'CompleteRegistration'
+    case 'New':
+      return 'Lead'
+    default:
+      // Negative/non-conversion stages ('Not connected', 'Not reachable', 'Not interested', 'Lost', 'Junk/duplicate')
+      return null
+  }
+}
+
+async function logCapiAudit(params: {
+  leadId?: string | null
+  eventName: string
+  stage?: string | null
+  result: { success: boolean; fbtraceId?: string; eventsReceived?: number; error?: string }
+}) {
   try {
-    const datasetId = process.env.META_DATASET_ID || '1035625342113755'
-    const hasAccessToken = !!(process.env.META_ACCESS_TOKEN || process.env.META_PAGE_ACCESS_TOKEN)
+    await supabase.from('audit_logs').insert([
+      {
+        lead_id: params.leadId || null,
+        action: params.result.success ? 'META_CAPI_SENT' : 'META_CAPI_ERROR',
+        field_name: 'meta_capi',
+        new_value: params.eventName,
+        summary: params.result.success
+          ? `Meta CAPI sent '${params.eventName}' (Stage: ${params.stage || 'N/A'}) — events_received: ${params.result.eventsReceived ?? 1}, fbtrace: ${params.result.fbtraceId || 'ok'}`
+          : `Meta CAPI FAILED for '${params.eventName}' (Stage: ${params.stage || 'N/A'}): ${params.result.error || 'Unknown error'}`,
+        created_at: new Date().toISOString(),
+      },
+    ])
+  } catch {}
+}
+
+export async function GET() {
+  try {
+    const [status, cfg, logsRes] = await Promise.all([
+      verifyMetaCapiConnection(),
+      resolveMetaConfig(),
+      supabase
+        .from('audit_logs')
+        .select('id, action, summary, created_at')
+        .in('action', ['META_CAPI_SENT', 'META_CAPI_ERROR'])
+        .order('created_at', { ascending: false })
+        .limit(12),
+    ])
+
+    const maskedToken = cfg.accessToken
+      ? `${cfg.accessToken.slice(0, 6)}••••••${cfg.accessToken.slice(-6)}`
+      : ''
 
     return NextResponse.json({
-      configured: hasAccessToken,
-      datasetId,
-      hasAccessToken,
+      configured: status.configured,
+      valid: status.valid,
+      datasetId: status.datasetId,
+      datasetName: status.datasetName || null,
+      source: status.source,
+      hasAccessToken: status.configured,
+      maskedToken,
+      error: status.error || null,
+      errorCode: status.errorCode || null,
+      errorSubcode: status.errorSubcode || null,
+      recentLogs: logsRes.data || [],
     })
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 })
@@ -24,92 +101,125 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { action, datasetId, accessToken, testEventCode, lead } = body
 
-    // 1. Action: Test Event dispatch
+    // 1. Action: Save Meta Dataset ID & Access Token in DB (persists across Vercel deploys)
+    if (action === 'save_config') {
+      const cleanToken = (accessToken || '').trim()
+      const cleanDataset = (datasetId || '').trim() || '1035625342113755'
+
+      if (!cleanToken) {
+        return NextResponse.json({ success: false, error: 'Access Token is required' }, { status: 400 })
+      }
+
+      // First verify against Meta Graph API before saving!
+      const check = await verifyMetaCapiConnection({
+        datasetId: cleanDataset,
+        accessToken: cleanToken,
+      })
+
+      if (!check.valid) {
+        return NextResponse.json(
+          {
+            success: false,
+            valid: false,
+            error: check.error || 'Token verification failed against Meta Graph API',
+            errorCode: check.errorCode,
+            errorSubcode: check.errorSubcode,
+          },
+          { status: 400 }
+        )
+      }
+
+      const cfg = await resolveMetaConfig()
+      if (!cfg.adminUserId) {
+        return NextResponse.json({ success: false, error: 'Admin user row not found in database' }, { status: 500 })
+      }
+
+      const updatedLanguages = JSON.stringify({
+        ...cfg.adminMeta,
+        designation: cfg.adminMeta.designation || 'manager',
+        meta_dataset_id: cleanDataset,
+        meta_access_token: cleanToken,
+        meta_token_updated_at: new Date().toISOString(),
+      })
+
+      const { error: upErr } = await supabase
+        .from('users')
+        .update({ languages: updatedLanguages })
+        .eq('id', cfg.adminUserId)
+
+      if (upErr) {
+        return NextResponse.json({ success: false, error: upErr.message }, { status: 500 })
+      }
+
+      return NextResponse.json({
+        success: true,
+        valid: true,
+        datasetId: cleanDataset,
+        datasetName: check.datasetName,
+        source: 'database',
+        message: 'Meta CAPI Token verified with Meta Graph API and saved permanently.',
+      })
+    }
+
+    // 2. Action: Test Event dispatch
     if (action === 'test_event') {
+      const eventName = lead?.eventName || 'Qualified'
       const result = await sendMetaCrmEvent(
         {
-          eventName: 'Lead',
+          eventName,
+          name: lead?.name || 'Test Student',
           email: lead?.email || 'test.student@bridgewellacademic.com',
           phone: lead?.phone || '+919876543210',
           country: lead?.country || 'USA',
           stage: lead?.stage || 'Qualified',
           testEventCode: testEventCode || undefined,
         },
-        {
-          datasetId: datasetId || process.env.META_DATASET_ID || '1035625342113755',
-          accessToken: accessToken || process.env.META_ACCESS_TOKEN || process.env.META_PAGE_ACCESS_TOKEN || '',
-        }
+        datasetId || accessToken
+          ? {
+              datasetId: datasetId || undefined,
+              accessToken: accessToken || undefined,
+            }
+          : undefined
       )
+
+      await logCapiAudit({
+        eventName,
+        stage: `Test (${lead?.stage || 'Qualified'})`,
+        result,
+      })
 
       return NextResponse.json(result)
     }
 
-    // 2. Action: Track Stage Change
+    // 3. Action: Track Stage Change
     if (action === 'stage_change') {
-      let { leadId, stage, email, phone, country } = body
+      let { leadId, stage, name, email, phone, country, metaLeadId } = body
 
-      // Map CRM stages to Meta Standard Events
-      let eventName: string | null = null
-
-      switch (stage) {
-        case 'Connected':
-        case 'Connect 1':
-        case 'Connected 1':
-        case 'Connect 2':
-        case 'Connected 2':
-        case 'Connect 3':
-        case 'Connected 3':
-          eventName = 'Contact' // Meta standard event for call/contact established
-          break
-        case 'Call back':
-          eventName = 'Schedule' // Meta standard event for follow-up scheduled
-          break
-        case 'Qualified':
-        case 'Counselling done':
-        case 'Future prospect':
-          eventName = 'Qualified' // Meta standard event for qualified student
-          break
-        case 'Documents in progress':
-        case 'Application submitted':
-          eventName = 'SubmitApplication' // Meta standard event for program application
-          break
-        case 'Offer received':
-        case 'Enrolled':
-          eventName = 'CompleteRegistration' // Meta standard event for enrollment
-          break
-        case 'New':
-          eventName = 'Lead'
-          break
-        default:
-          // Negative or non-conversion stages:
-          // 'Not connected', 'Not reachable', 'Not interested', 'Lost', 'Junk/duplicate'
-          // Intentionally skipped so Meta algorithm does NOT optimize for bad leads!
-          eventName = null
-          break
-      }
-
+      const eventName = mapStageToMetaEvent(stage)
       if (!eventName) {
         return NextResponse.json({
           success: true,
           skipped: true,
           stage,
-          reason: `Stage '${stage}' is not a positive conversion milestone; skipped from Meta CAPI to prevent optimizing for unqualified leads.`
+          reason: `Stage '${stage}' is not a positive conversion milestone; skipped from Meta CAPI to prevent optimizing for unqualified leads.`,
         })
       }
 
-      // If email or phone missing from payload, fetch from DB
-      if (leadId && (!email || !phone)) {
+      let resolvedMetaLeadId = metaLeadId || null
+      if (leadId) {
         try {
           const { data: leadData } = await supabase
             .from('leads')
-            .select('email, phone, country')
+            .select('name, email, phone, country, metadata')
             .eq('id', leadId)
             .maybeSingle()
 
           if (leadData) {
+            name = name || leadData.name
             email = email || leadData.email
             phone = phone || leadData.phone
             country = country || leadData.country
+            resolvedMetaLeadId = resolvedMetaLeadId || extractMetaLeadIdFromMetadata(leadData.metadata)
           }
         } catch (dbErr) {
           console.warn('[Meta CAPI] Could not fetch lead details from DB:', dbErr)
@@ -118,14 +228,112 @@ export async function POST(request: NextRequest) {
 
       const result = await sendMetaCrmEvent({
         eventName,
+        leadId: resolvedMetaLeadId,
         crmLeadId: leadId,
+        name,
         email,
         phone,
         country,
         stage,
       })
 
+      await logCapiAudit({
+        leadId,
+        eventName,
+        stage,
+        result,
+      })
+
       return NextResponse.json(result)
+    }
+
+    // 4. Action: Backfill / Sync all existing Qualified & Enrolled leads to Meta CAPI
+    if (action === 'sync_existing_qualified') {
+      const check = await verifyMetaCapiConnection()
+      if (!check.valid) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: check.error || 'Meta Access Token is invalid or expired. Save a valid System User Token first.',
+          },
+          { status: 400 }
+        )
+      }
+
+      const targetStages = [
+        'Qualified',
+        'Counselling done',
+        'Future prospect',
+        'Documents in progress',
+        'Application submitted',
+        'Offer received',
+        'Enrolled',
+      ]
+
+      const { data: qualLeads, error: fetchErr } = await supabase
+        .from('leads')
+        .select('id, name, email, phone, country, stage, metadata, created_at')
+        .in('stage', targetStages)
+        .order('created_at', { ascending: false })
+        .limit(200)
+
+      if (fetchErr) {
+        return NextResponse.json({ success: false, error: fetchErr.message }, { status: 500 })
+      }
+
+      const leadsToSend = qualLeads || []
+      let synced = 0
+      let failed = 0
+      const errors: string[] = []
+      const nowSecs = Math.floor(Date.now() / 1000)
+
+      // Dispatch in controlled parallel chunks of 5
+      for (let i = 0; i < leadsToSend.length; i += 5) {
+        const chunk = leadsToSend.slice(i, i + 5)
+        const results = await Promise.all(
+          chunk.map(l => {
+            const eventName = mapStageToMetaEvent(l.stage) || 'Qualified'
+            const mLeadId = extractMetaLeadIdFromMetadata(l.metadata)
+            return sendMetaCrmEvent({
+              eventName,
+              leadId: mLeadId,
+              crmLeadId: l.id,
+              name: l.name,
+              email: l.email,
+              phone: l.phone,
+              country: l.country,
+              stage: l.stage,
+              eventTime: nowSecs,
+              eventId: `bw_sync_${l.id}_${eventName}`,
+            })
+          })
+        )
+        results.forEach((r, idx) => {
+          if (r.success) synced++
+          else {
+            failed++
+            if (errors.length < 3 && r.error) errors.push(`${chunk[idx].name}: ${r.error}`)
+          }
+        })
+      }
+
+      await logCapiAudit({
+        eventName: 'Qualified (Batch Backfill)',
+        stage: `${synced}/${leadsToSend.length} Leads`,
+        result: {
+          success: failed === 0 && leadsToSend.length > 0,
+          eventsReceived: synced,
+          error: errors.join('; ') || (leadsToSend.length === 0 ? 'No Qualified/Enrolled leads found' : undefined),
+        },
+      })
+
+      return NextResponse.json({
+        success: failed === 0,
+        totalEligible: leadsToSend.length,
+        synced,
+        failed,
+        errors,
+      })
     }
 
     return NextResponse.json({ error: 'Unknown action specified' }, { status: 400 })

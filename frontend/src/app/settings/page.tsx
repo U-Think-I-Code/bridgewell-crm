@@ -55,6 +55,20 @@ export default function SettingsPage() {
   const [isTesting, setIsTesting] = useState(false)
   const [testResult, setTestResult] = useState<any>(null)
 
+  // Meta CAPI Live Verification & Config State
+  const [metaCapiStatus, setMetaCapiStatus] = useState<any>(null)
+  const [loadingMetaCapi, setLoadingMetaCapi] = useState(false)
+  const [metaDatasetInput, setMetaDatasetInput] = useState('1035625342113755')
+  const [metaTokenInput, setMetaTokenInput] = useState('')
+  const [showMetaToken, setShowMetaToken] = useState(false)
+  const [savingMetaConfig, setSavingMetaConfig] = useState(false)
+  const [metaConfigMsg, setMetaConfigMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [metaTestEventCode, setMetaTestEventCode] = useState('')
+  const [testingCapiEvent, setTestingCapiEvent] = useState(false)
+  const [capiTestResult, setCapiTestResult] = useState<any>(null)
+  const [syncingQualifiedCapi, setSyncingQualifiedCapi] = useState(false)
+  const [capiSyncResult, setCapiSyncResult] = useState<any>(null)
+
   // CallHippo Dialer & Webhook State
   const [preferredDialer, setPreferredDialerState] = usePreferredDialer()
   const [copiedCallHippoUrl, setCopiedCallHippoUrl] = useState(false)
@@ -90,6 +104,7 @@ export default function SettingsPage() {
     fetchStages()
     fetchBackupStats()
     fetchSmtpConfig()
+    fetchMetaCapiStatus()
 
     if (typeof window !== 'undefined') {
       const storedLastBackup = localStorage.getItem('bridgewell_last_backup_time')
@@ -117,6 +132,102 @@ export default function SettingsPage() {
     const { data } = await supabase.from('stages').select('*').order('stage_order', { ascending: true })
     setStages(data || [])
     setLoading(false)
+  }
+
+  const fetchMetaCapiStatus = async () => {
+    setLoadingMetaCapi(true)
+    try {
+      const res = await fetch('/api/meta/capi')
+      const data = await res.json()
+      setMetaCapiStatus(data)
+      if (data?.datasetId) setMetaDatasetInput(data.datasetId)
+    } catch {
+      setMetaCapiStatus(null)
+    } finally {
+      setLoadingMetaCapi(false)
+    }
+  }
+
+  const handleSaveMetaCapiConfig = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!metaTokenInput.trim()) {
+      setMetaConfigMsg({ type: 'error', text: 'Please paste your Meta System User Access Token.' })
+      return
+    }
+    setSavingMetaConfig(true)
+    setMetaConfigMsg(null)
+    try {
+      const res = await fetch('/api/meta/capi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'save_config',
+          datasetId: metaDatasetInput.trim(),
+          accessToken: metaTokenInput.trim(),
+        }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        setMetaConfigMsg({ type: 'success', text: data.message || 'Meta CAPI Token verified and saved!' })
+        setMetaTokenInput('')
+        await fetchMetaCapiStatus()
+      } else {
+        setMetaConfigMsg({ type: 'error', text: data.error || 'Token verification failed.' })
+      }
+    } catch (err: any) {
+      setMetaConfigMsg({ type: 'error', text: err.message || 'Failed to save Meta CAPI config.' })
+    } finally {
+      setSavingMetaConfig(false)
+    }
+  }
+
+  const handleTestMetaCapiEvent = async () => {
+    setTestingCapiEvent(true)
+    setCapiTestResult(null)
+    try {
+      const res = await fetch('/api/meta/capi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'test_event',
+          testEventCode: metaTestEventCode.trim() || undefined,
+          lead: {
+            eventName: 'Qualified',
+            stage: 'Qualified',
+            name: testName || 'Test Student',
+            phone: testPhone || '+919876543210',
+            email: 'test.student@bridgewellacademic.com',
+            country: testCountry || 'USA',
+          },
+        }),
+      })
+      const data = await res.json()
+      setCapiTestResult(data)
+      await fetchMetaCapiStatus()
+    } catch (err: any) {
+      setCapiTestResult({ success: false, error: err.message || 'Failed to send test CAPI event' })
+    } finally {
+      setTestingCapiEvent(false)
+    }
+  }
+
+  const handleSyncExistingQualifiedToMeta = async () => {
+    setSyncingQualifiedCapi(true)
+    setCapiSyncResult(null)
+    try {
+      const res = await fetch('/api/meta/capi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync_existing_qualified' }),
+      })
+      const data = await res.json()
+      setCapiSyncResult(data)
+      await fetchMetaCapiStatus()
+    } catch (err: any) {
+      setCapiSyncResult({ success: false, error: err.message || 'Failed to sync existing qualified leads' })
+    } finally {
+      setSyncingQualifiedCapi(false)
+    }
   }
 
   const handleAddStage = async () => {
@@ -769,44 +880,180 @@ export default function SettingsPage() {
             </section>
 
             {/* Meta Conversions API (CAPI) Connection Card */}
-            <section className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center justify-between mb-4">
+            <section className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-base font-semibold text-gray-900">Meta Conversions API (CAPI)</h3>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                      Connected &amp; Active
-                    </span>
+                    {loadingMetaCapi ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-gray-100 text-gray-600 border border-gray-200">
+                        Checking Live Token...
+                      </span>
+                    ) : metaCapiStatus?.valid ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        Verified &amp; Active ({metaCapiStatus.datasetName || 'Dataset'})
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs">
+                        <AlertCircle size={12} className="text-rose-600" />
+                        {metaCapiStatus?.configured ? 'Token Expired / Invalid — Signals Blocked!' : 'Not Configured'}
+                      </span>
+                    )}
                   </div>
-                  <p className="text-gray-500 text-xs mt-0.5">
-                    Direct server-to-server integration with Meta Events Manager. Sends offline conversion events (Lead, Qualified, Enrolled) to optimize your Facebook ad campaigns across all pages.
+                  <p className="text-gray-500 text-xs mt-1">
+                    Server-to-server integration with Meta Events Manager. Automatically sends <strong>Lead</strong>, <strong>Contact</strong> (Connect 1-3), <strong>Schedule</strong> (Call back), <strong>Qualified</strong> (Qualified / Counselling done / Future prospect), <strong>SubmitApplication</strong>, and <strong>CompleteRegistration</strong> (Enrolled) signals back to Meta Ads.
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={fetchMetaCapiStatus}
+                  disabled={loadingMetaCapi}
+                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 self-start"
+                >
+                  <RefreshCw size={13} className={loadingMetaCapi ? 'animate-spin' : ''} />
+                  <span>Re-check Status</span>
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Error Alert if Token Expired or Invalid */}
+              {!loadingMetaCapi && metaCapiStatus && !metaCapiStatus.valid && (
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 space-y-1.5">
+                  <div className="font-bold flex items-center gap-1.5 text-rose-800">
+                    <AlertCircle size={15} className="text-rose-600 shrink-0" />
+                    <span>Meta Conversions API Signals Fail Ho Rahe Hain!</span>
+                  </div>
+                  <p className="font-mono text-[11px] bg-white/80 px-2.5 py-1.5 rounded border border-rose-200 text-rose-800">
+                    {metaCapiStatus.error || 'Access token missing or expired'}
+                  </p>
+                  <p className="text-[11px] text-rose-700 leading-relaxed">
+                    <strong>Fix (2 Mins):</strong> Meta Business Suite &rarr; <strong>Business Settings &rarr; Users &rarr; System Users</strong> me jakar <strong>Never-Expiring System User Token</strong> generate karein (with <code className="bg-white px-1 rounded">ads_management</code> + dataset access), neeche paste karke <strong>Verify &amp; Save Token</strong> dabayein.
+                  </p>
+                </div>
+              )}
+
+              {/* Dataset ID & Token Config Form */}
+              <form onSubmit={handleSaveMetaCapiConfig} className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-gray-50 border border-gray-200 rounded-xl">
                 <div>
                   <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">
-                    Meta Dataset ID
+                    Meta Dataset / Pixel ID
                   </label>
                   <input
                     type="text"
-                    readOnly
-                    value="1035625342113755"
-                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono text-gray-800 focus:outline-none"
+                    value={metaDatasetInput}
+                    onChange={(e) => setMetaDatasetInput(e.target.value)}
+                    placeholder="1035625342113755"
+                    className="w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-mono text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">
-                    Integration Status
+                    System User Access Token {metaCapiStatus?.maskedToken ? `(Current: ${metaCapiStatus.maskedToken})` : ''}
                   </label>
-                  <div className="flex items-center gap-2 h-[42px] px-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-semibold text-emerald-800">
-                    <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                    <span>Live CAPI Sync Active (Events Verified)</span>
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type={showMetaToken ? 'text' : 'password'}
+                        value={metaTokenInput}
+                        onChange={(e) => setMetaTokenInput(e.target.value)}
+                        placeholder="Paste fresh Meta System User Token (EAAG...)"
+                        className="w-full px-3.5 py-2.5 pr-9 bg-white border border-gray-200 rounded-xl text-xs font-mono text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowMetaToken(v => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                      >
+                        {showMetaToken ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={savingMetaConfig}
+                      className="px-4 py-2.5 bg-black hover:bg-gray-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shrink-0"
+                    >
+                      {savingMetaConfig ? 'Verifying...' : 'Verify & Save'}
+                    </button>
                   </div>
                 </div>
+                {metaConfigMsg && (
+                  <div className={`sm:col-span-2 p-3 rounded-lg text-xs font-semibold ${metaConfigMsg.type === 'success' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'}`}>
+                    {metaConfigMsg.text}
+                  </div>
+                )}
+              </form>
+
+              {/* Test CAPI Signal + Backfill Qualified Leads */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl border border-gray-200 bg-white space-y-3">
+                  <div>
+                    <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">1. Test Live Qualified Signal</h4>
+                    <p className="text-[11px] text-gray-500 mt-0.5">Optional: Meta Events Manager &rarr; Test Events se code paste karein aur verify karein.</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={metaTestEventCode}
+                      onChange={(e) => setMetaTestEventCode(e.target.value)}
+                      placeholder="Optional Test Code (e.g. TEST12345)"
+                      className="flex-1 px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleTestMetaCapiEvent}
+                      disabled={testingCapiEvent}
+                      className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold shrink-0"
+                    >
+                      {testingCapiEvent ? 'Sending...' : 'Send Test Qualified'}
+                    </button>
+                  </div>
+                  {capiTestResult && (
+                    <div className={`p-2.5 rounded-lg text-[11px] ${capiTestResult.success ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'}`}>
+                      {capiTestResult.success
+                        ? `Success! events_received: ${capiTestResult.eventsReceived} (fbtrace: ${capiTestResult.fbtraceId})`
+                        : `Failed: ${capiTestResult.error}`}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-xl border border-gray-200 bg-white space-y-3">
+                  <div>
+                    <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">2. Resend Missed Qualified Leads</h4>
+                    <p className="text-[11px] text-gray-500 mt-0.5">Abhi CRM me jitni leads Qualified / Counselling done / Enrolled hain un sab ka signal Meta ko bhejein.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSyncExistingQualifiedToMeta}
+                    disabled={syncingQualifiedCapi || !metaCapiStatus?.valid}
+                    className="w-full px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2"
+                  >
+                    <Send size={13} />
+                    <span>{syncingQualifiedCapi ? 'Syncing Qualified Leads...' : 'Sync Existing Qualified & Enrolled Leads Now'}</span>
+                  </button>
+                  {capiSyncResult && (
+                    <div className={`p-2.5 rounded-lg text-[11px] ${capiSyncResult.success ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-rose-50 text-rose-800 border border-rose-200'}`}>
+                      {capiSyncResult.success
+                        ? `Synced ${capiSyncResult.synced}/${capiSyncResult.totalEligible} Qualified/Enrolled leads to Meta!`
+                        : `Synced ${capiSyncResult.synced || 0}, Failed ${capiSyncResult.failed || 0}: ${capiSyncResult.error || (capiSyncResult.errors || []).join('; ')}`}
+                    </div>
+                  )}
+                </div>
               </div>
+
+              {/* Recent Meta CAPI Delivery Logs */}
+              {Array.isArray(metaCapiStatus?.recentLogs) && metaCapiStatus.recentLogs.length > 0 && (
+                <div className="border-t border-gray-100 pt-4">
+                  <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">Recent CAPI Signal Delivery Logs</h4>
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                    {metaCapiStatus.recentLogs.map((l: any) => (
+                      <div key={l.id} className={`text-[11px] px-3 py-1.5 rounded-lg border flex items-center justify-between gap-3 ${l.action === 'META_CAPI_SENT' ? 'bg-emerald-50/60 border-emerald-200 text-emerald-900' : 'bg-rose-50/70 border-rose-200 text-rose-900'}`}>
+                        <span className="truncate font-mono">{l.summary}</span>
+                        <span className="text-[10px] opacity-70 shrink-0">{new Date(l.created_at).toLocaleString('en-IN')}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* Test Simulation Card */}

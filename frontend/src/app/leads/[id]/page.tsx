@@ -712,6 +712,19 @@ export default function LeadProfile() {
           .from('leads')
           .update(stageUpdates)
           .eq('id', id)
+
+        fetch('/api/meta/capi', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'stage_change',
+            leadId: id,
+            stage: stageUpdates.stage,
+            email: lead?.email,
+            phone: lead?.phone,
+            country: lead?.country,
+          }),
+        }).catch(console.error)
       }
 
       fetchLeadAndActivities()
@@ -799,6 +812,21 @@ export default function LeadProfile() {
     await supabase.from('leads').update(updateLeadData).eq('id', id)
 
     setLead((prev: any) => ({ ...prev, ...updateLeadData }))
+
+    if (stageChanged && targetStage) {
+      fetch('/api/meta/capi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'stage_change',
+          leadId: id,
+          stage: targetStage,
+          email: lead?.email,
+          phone: lead?.phone,
+          country: lead?.country,
+        }),
+      }).catch(console.error)
+    }
 
     const isUnanswered = ['No Answer', 'Busy', 'Not Connected', 'Not connected', 'Ringing'].includes(outcome)
     const newAttempts = lead?.attempts || 0
