@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sendMetaCrmEvent } from '@/lib/metaConversions'
+import { sendMetaCrmEvent, extractLeadgenId } from '@/lib/metaConversions'
 import { supabase } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
@@ -97,12 +97,14 @@ export async function POST(request: NextRequest) {
         })
       }
 
-      // If email or phone missing from payload, fetch from DB
-      if (leadId && (!email || !phone)) {
+      // Always look the lead up: we need its Meta leadgen_id (stored in metadata) so Meta
+      // can match this stage back to the lead ad. Without it, conversion-lead optimisation can't learn.
+      let leadgenId: string | null = null
+      if (leadId) {
         try {
           const { data: leadData } = await supabase
             .from('leads')
-            .select('email, phone, country')
+            .select('email, phone, country, metadata')
             .eq('id', leadId)
             .maybeSingle()
 
@@ -110,6 +112,7 @@ export async function POST(request: NextRequest) {
             email = email || leadData.email
             phone = phone || leadData.phone
             country = country || leadData.country
+            leadgenId = extractLeadgenId(leadData.metadata)
           }
         } catch (dbErr) {
           console.warn('[Meta CAPI] Could not fetch lead details from DB:', dbErr)
@@ -118,6 +121,7 @@ export async function POST(request: NextRequest) {
 
       const result = await sendMetaCrmEvent({
         eventName,
+        leadId: leadgenId,
         crmLeadId: leadId,
         email,
         phone,
