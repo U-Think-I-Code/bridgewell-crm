@@ -817,6 +817,21 @@ function LeadsContent() {
         text: `Manual outcome note updated to ${val}`,
         time: nowIso
       }])
+
+      if (val === 'Connected') {
+        fetch('/api/meta/capi', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'call_connected',
+            leadId,
+            stage: targetLead?.stage,
+            email: targetLead?.email,
+            phone: targetLead?.phone,
+            country: targetLead?.country,
+          }),
+        }).catch(console.error)
+      }
     }
   }
 

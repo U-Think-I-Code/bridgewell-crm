@@ -492,6 +492,7 @@ export async function syncCallHippoCalls(options?: {
             (counselorUserId && existingAct.user_id !== counselorUserId)
 
           if (needsReconcile) {
+            const prevOutcome = existingAct.outcome
             await supabase
               .from('activities')
               .update({
@@ -505,6 +506,42 @@ export async function syncCallHippoCalls(options?: {
             existingAct.outcome = outcome
             existingAct.text = activityText
             if (counselorUserId) existingAct.user_id = counselorUserId
+
+            if (
+              outcome === 'Connected' &&
+              talkSeconds > 0 &&
+              prevOutcome !== 'Connected' &&
+              matchedLead &&
+              callTimeMs >= nowMs - 6 * 24 * 60 * 60 * 1000
+            ) {
+              sendMetaCrmEvent({
+                eventName: 'Contact',
+                leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),
+                crmLeadId: matchedLead.id,
+                name: matchedLead.name,
+                email: matchedLead.email,
+                phone: matchedLead.phone || remotePhone,
+                country: matchedLead.country,
+                stage: matchedLead.stage || 'Connected',
+                eventTime: Math.floor(callTimeMs / 1000),
+                eventId: callSid ? `bw_call_${callSid}_Contact` : undefined,
+              })
+                .then(r =>
+                  supabase.from('audit_logs').insert([
+                    {
+                      lead_id: matchedLead.id,
+                      action: r.success ? 'META_CAPI_SENT' : 'META_CAPI_ERROR',
+                      field_name: 'meta_capi',
+                      new_value: 'Contact',
+                      summary: r.success
+                        ? `Meta CAPI sent 'Contact' (Call Connected - ${durationDisplay}) — fbtrace: ${r.fbtraceId || 'ok'}`
+                        : `Meta CAPI FAILED for 'Contact' (Call Connected): ${r.error}`,
+                      created_at: new Date().toISOString(),
+                    },
+                  ])
+                )
+                .catch(() => {})
+            }
 
             if (matchedLead) {
               const prevLastCallMs = matchedLead.metadata?.last_call_at
@@ -696,7 +733,35 @@ export async function syncCallHippoCalls(options?: {
 
           await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
 
-          if (updatePayload.stage === 'Call back') {
+          if (outcome === 'Connected' && talkSeconds > 0 && callTimeMs >= nowMs - 6 * 24 * 60 * 60 * 1000) {
+            sendMetaCrmEvent({
+              eventName: 'Contact',
+              leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),
+              crmLeadId: matchedLead.id,
+              name: matchedLead.name,
+              email: matchedLead.email,
+              phone: matchedLead.phone || remotePhone,
+              country: matchedLead.country,
+              stage: updatePayload.stage || matchedLead.stage || 'Connected',
+              eventTime: Math.floor(callTimeMs / 1000),
+              eventId: callSid ? `bw_call_${callSid}_Contact` : undefined,
+            })
+              .then(r =>
+                supabase.from('audit_logs').insert([
+                  {
+                    lead_id: matchedLead.id,
+                    action: r.success ? 'META_CAPI_SENT' : 'META_CAPI_ERROR',
+                    field_name: 'meta_capi',
+                    new_value: 'Contact',
+                    summary: r.success
+                      ? `Meta CAPI sent 'Contact' (Call Connected - ${durationDisplay}) — fbtrace: ${r.fbtraceId || 'ok'}`
+                      : `Meta CAPI FAILED for 'Contact' (Call Connected): ${r.error}`,
+                    created_at: new Date().toISOString(),
+                  },
+                ])
+              )
+              .catch(() => {})
+          } else if (updatePayload.stage === 'Call back') {
             sendMetaCrmEvent({
               eventName: 'Schedule',
               leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),

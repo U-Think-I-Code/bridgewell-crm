@@ -243,6 +243,53 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     }
 
+    // 3b. Action: Call Connected (real conversation happened -> send Meta 'Contact')
+    if (action === 'call_connected') {
+      let { leadId, name, email, phone, country, metaLeadId, callSid, stage } = body
+      let resolvedMetaLeadId = metaLeadId || null
+      let resolvedStage = stage || 'Connected'
+
+      if (leadId) {
+        try {
+          const { data: leadData } = await supabase
+            .from('leads')
+            .select('name, email, phone, country, stage, metadata')
+            .eq('id', leadId)
+            .maybeSingle()
+
+          if (leadData) {
+            name = name || leadData.name
+            email = email || leadData.email
+            phone = phone || leadData.phone
+            country = country || leadData.country
+            resolvedStage = leadData.stage || resolvedStage
+            resolvedMetaLeadId = resolvedMetaLeadId || extractMetaLeadIdFromMetadata(leadData.metadata)
+          }
+        } catch {}
+      }
+
+      const result = await sendMetaCrmEvent({
+        eventName: 'Contact',
+        leadId: resolvedMetaLeadId,
+        crmLeadId: leadId,
+        name,
+        email,
+        phone,
+        country,
+        stage: resolvedStage,
+        eventId: callSid ? `bw_call_${callSid}_Contact` : undefined,
+      })
+
+      await logCapiAudit({
+        leadId,
+        eventName: 'Contact',
+        stage: 'Call Connected',
+        result,
+      })
+
+      return NextResponse.json(result)
+    }
+
     // 4. Action: Backfill / Sync all existing Qualified & Enrolled leads to Meta CAPI
     if (action === 'sync_existing_qualified') {
       const check = await verifyMetaCapiConnection()

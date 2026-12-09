@@ -467,7 +467,34 @@ export async function POST(request: NextRequest) {
 
     await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
 
-    if (updatePayload.stage === 'Call back') {
+    if (outcome === 'Connected' && durationSeconds > 0) {
+      sendMetaCrmEvent({
+        eventName: 'Contact',
+        leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),
+        crmLeadId: matchedLead.id,
+        name: matchedLead.name,
+        email: matchedLead.email,
+        phone: matchedLead.phone,
+        country: matchedLead.country,
+        stage: updatePayload.stage || matchedLead.stage || 'Connected',
+        eventId: callSid ? `bw_call_${callSid}_Contact` : undefined,
+      })
+        .then(r =>
+          supabase.from('audit_logs').insert([
+            {
+              lead_id: matchedLead.id,
+              action: r.success ? 'META_CAPI_SENT' : 'META_CAPI_ERROR',
+              field_name: 'meta_capi',
+              new_value: 'Contact',
+              summary: r.success
+                ? `Meta CAPI sent 'Contact' (Call Connected - ${formatCallDuration(durationSeconds)}) — fbtrace: ${r.fbtraceId || 'ok'}`
+                : `Meta CAPI FAILED for 'Contact' (Call Connected): ${r.error}`,
+              created_at: new Date().toISOString(),
+            },
+          ])
+        )
+        .catch(() => {})
+    } else if (updatePayload.stage === 'Call back') {
       sendMetaCrmEvent({
         eventName: 'Schedule',
         leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),

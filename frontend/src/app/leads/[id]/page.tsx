@@ -699,23 +699,37 @@ export default function LeadProfile() {
         stageUpdates.stage = 'Call back'
       }
 
-      if (Object.keys(stageUpdates).length > 0) {
+      if (Object.keys(stageUpdates).length > 0 || outcome === 'Connected') {
         await supabase
           .from('leads')
-          .update(stageUpdates)
+          .update({
+            ...stageUpdates,
+            ...(outcome === 'Connected' ? { last_call_outcome: 'Connected' } : {}),
+          })
           .eq('id', id)
 
         fetch('/api/meta/capi', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'stage_change',
-            leadId: id,
-            stage: stageUpdates.stage,
-            email: lead?.email,
-            phone: lead?.phone,
-            country: lead?.country,
-          }),
+          body: JSON.stringify(
+            outcome === 'Connected'
+              ? {
+                  action: 'call_connected',
+                  leadId: id,
+                  stage: stageUpdates.stage || lead?.stage,
+                  email: lead?.email,
+                  phone: lead?.phone,
+                  country: lead?.country,
+                }
+              : {
+                  action: 'stage_change',
+                  leadId: id,
+                  stage: stageUpdates.stage,
+                  email: lead?.email,
+                  phone: lead?.phone,
+                  country: lead?.country,
+                }
+          ),
         }).catch(console.error)
       }
 
@@ -747,6 +761,7 @@ export default function LeadProfile() {
 
     const updateLeadData: any = {
       next_follow_up: nextFollowUpIso,
+      ...(outcome === 'Connected' ? { last_call_outcome: 'Connected' } : {}),
       ...(note && note.trim()
         ? {
             metadata: {
@@ -797,7 +812,20 @@ export default function LeadProfile() {
 
     setLead((prev: any) => ({ ...prev, ...updateLeadData }))
 
-    if (stageChanged && targetStage) {
+    if (outcome === 'Connected') {
+      fetch('/api/meta/capi', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'call_connected',
+          leadId: id,
+          stage: targetStage || lead?.stage,
+          email: lead?.email,
+          phone: lead?.phone,
+          country: lead?.country,
+        }),
+      }).catch(console.error)
+    } else if (stageChanged && targetStage) {
       fetch('/api/meta/capi', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
