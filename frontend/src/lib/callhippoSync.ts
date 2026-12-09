@@ -509,7 +509,7 @@ export async function syncCallHippoCalls(options?: {
 
             if (
               outcome === 'Connected' &&
-              talkSeconds > 0 &&
+              talkSeconds > 40 &&
               prevOutcome !== 'Connected' &&
               matchedLead &&
               callTimeMs >= nowMs - 6 * 24 * 60 * 60 * 1000
@@ -733,7 +733,7 @@ export async function syncCallHippoCalls(options?: {
 
           await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
 
-          if (outcome === 'Connected' && talkSeconds > 0 && callTimeMs >= nowMs - 6 * 24 * 60 * 60 * 1000) {
+          if (outcome === 'Connected' && talkSeconds > 40 && callTimeMs >= nowMs - 6 * 24 * 60 * 60 * 1000) {
             sendMetaCrmEvent({
               eventName: 'Contact',
               leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),

@@ -684,6 +684,7 @@ export default function LeadProfile() {
 
   const handleCallEnded = async (explicitOutcome?: string) => {
     if (!callStartTimeRef.current) return
+    const elapsedSecs = Math.max(1, Math.round((Date.now() - callStartTimeRef.current) / 1000))
     callStartTimeRef.current = null
     activeCallActIdRef.current = null
     setActiveCallTimer(null)
@@ -717,6 +718,7 @@ export default function LeadProfile() {
                   action: 'call_connected',
                   leadId: id,
                   stage: stageUpdates.stage || lead?.stage,
+                  durationSeconds: elapsedSecs,
                   email: lead?.email,
                   phone: lead?.phone,
                   country: lead?.country,

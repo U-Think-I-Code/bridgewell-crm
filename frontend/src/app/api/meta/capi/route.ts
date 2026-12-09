@@ -243,19 +243,31 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result)
     }
 
-    // 3b. Action: Call Connected (real conversation happened -> send Meta 'Contact')
+    // 3b. Action: Call Connected (real conversation > 40s happened -> send Meta 'Contact')
     if (action === 'call_connected') {
-      let { leadId, name, email, phone, country, metaLeadId, callSid, stage } = body
+      let { leadId, name, email, phone, country, metaLeadId, callSid, stage, durationSeconds } = body
       let resolvedMetaLeadId = metaLeadId || null
       let resolvedStage = stage || 'Connected'
+      let resolvedDuration = typeof durationSeconds === 'number' ? durationSeconds : parseInt(String(durationSeconds || ''), 10) || 0
+      let resolvedSid = callSid || ''
 
       if (leadId) {
         try {
-          const { data: leadData } = await supabase
-            .from('leads')
-            .select('name, email, phone, country, stage, metadata')
-            .eq('id', leadId)
-            .maybeSingle()
+          const [{ data: leadData }, { data: recentCall }] = await Promise.all([
+            supabase
+              .from('leads')
+              .select('name, email, phone, country, stage, metadata')
+              .eq('id', leadId)
+              .maybeSingle(),
+            supabase
+              .from('activities')
+              .select('outcome, text')
+              .eq('lead', leadId)
+              .eq('type', 'call')
+              .order('time', { ascending: false })
+              .limit(1)
+              .maybeSingle(),
+          ])
 
           if (leadData) {
             name = name || leadData.name
@@ -265,7 +277,29 @@ export async function POST(request: NextRequest) {
             resolvedStage = leadData.stage || resolvedStage
             resolvedMetaLeadId = resolvedMetaLeadId || extractMetaLeadIdFromMetadata(leadData.metadata)
           }
+
+          if (recentCall?.text) {
+            const sidMatch = recentCall.text.match(/\bCallSID:\s*([A-Za-z0-9_-]+)/i)?.[1]
+            if (!resolvedSid && sidMatch) resolvedSid = sidMatch
+
+            const durLine = recentCall.text.match(/Call Duration:\s*([^\n]+)/i)?.[1] || ''
+            if (durLine && !durLine.toLowerCase().includes('machine') && !durLine.toLowerCase().includes('not answered')) {
+              const mins = parseInt(durLine.match(/(\d+)\s*m/i)?.[1] || '0', 10)
+              const secs = parseInt(durLine.match(/(\d+)\s*s/i)?.[1] || '0', 10)
+              const parsedDur = mins * 60 + secs
+              if (parsedDur > resolvedDuration) resolvedDuration = parsedDur
+            }
+          }
         } catch {}
+      }
+
+      if (resolvedDuration <= 40) {
+        return NextResponse.json({
+          success: true,
+          skipped: true,
+          durationSeconds: resolvedDuration,
+          reason: `Talk duration (${resolvedDuration}s) must be over 40 seconds before signaling Meta CAPI Contact.`,
+        })
       }
 
       const result = await sendMetaCrmEvent({
@@ -277,13 +311,13 @@ export async function POST(request: NextRequest) {
         phone,
         country,
         stage: resolvedStage,
-        eventId: callSid ? `bw_call_${callSid}_Contact` : undefined,
+        eventId: resolvedSid ? `bw_call_${resolvedSid}_Contact` : undefined,
       })
 
       await logCapiAudit({
         leadId,
         eventName: 'Contact',
-        stage: 'Call Connected',
+        stage: `Call Connected (${resolvedDuration}s)`,
         result,
       })
 

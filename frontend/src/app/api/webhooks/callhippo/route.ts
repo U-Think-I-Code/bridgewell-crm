@@ -467,7 +467,7 @@ export async function POST(request: NextRequest) {
 
     await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
 
-    if (outcome === 'Connected' && durationSeconds > 0) {
+    if (outcome === 'Connected' && durationSeconds > 40) {
       sendMetaCrmEvent({
         eventName: 'Contact',
         leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),
