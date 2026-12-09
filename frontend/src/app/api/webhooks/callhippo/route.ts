@@ -455,20 +455,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Auto-update stage based on verified call outcome
-    // IMPORTANT: 'Connected' stage is ONLY allowed if durationSeconds > 0 (client actually answered and spoke)
+    // Auto-update stage only on unanswered ringing / callback (never assign Connect 1-3 to Connected calls, since Connect 1-3 mean unanswered attempts)
     if ((outcome === 'Ringing' || outcome === 'No Answer') && (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact')) {
       updatePayload.stage = 'Ringing'
     } else if ((outcome === 'Callback' || outcome === 'Call back') && (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact' || matchedLead.stage === 'Ringing')) {
       updatePayload.stage = 'Call back'
-    } else if (outcome === 'Connected' && durationSeconds > 0) {
-      if (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact' || matchedLead.stage === 'Ringing' || matchedLead.stage === 'Not connected' || matchedLead.stage === 'Call back' || matchedLead.stage === 'Connected') {
-        updatePayload.stage = 'Connect 1'
-      } else if (matchedLead.stage === 'Connect 1' || matchedLead.stage === 'Connected 1') {
-        updatePayload.stage = 'Connect 2'
-      } else if (matchedLead.stage === 'Connect 2' || matchedLead.stage === 'Connected 2') {
-        updatePayload.stage = 'Connect 3'
-      }
     }
 
     // CRITICAL: Priority is strictly preserved and NEVER automatically forced to 'Warm'.
@@ -476,10 +467,9 @@ export async function POST(request: NextRequest) {
 
     await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
 
-    if (updatePayload.stage === 'Connect 1' || updatePayload.stage === 'Connect 2' || updatePayload.stage === 'Connect 3' || updatePayload.stage === 'Call back') {
-      const eventName = updatePayload.stage === 'Call back' ? 'Schedule' : 'Contact'
+    if (updatePayload.stage === 'Call back') {
       sendMetaCrmEvent({
-        eventName,
+        eventName: 'Schedule',
         leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),
         crmLeadId: matchedLead.id,
         name: matchedLead.name,
@@ -487,7 +477,7 @@ export async function POST(request: NextRequest) {
         phone: matchedLead.phone,
         country: matchedLead.country,
         stage: updatePayload.stage,
-      }).catch(() => {})
+      }).catch(() => { })
     }
 
     return NextResponse.json({

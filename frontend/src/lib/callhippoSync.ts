@@ -685,11 +685,9 @@ export async function syncCallHippoCalls(options?: {
           }
 
           // Only auto-advance stage if lead is still untouched ('New' / 'Attempted contact')
-          // so counselor's manual stage choices (like 'Not connected' or 'Ringing') are respected
+          // Connect 1-3 mean unanswered call attempts, so Connected calls are never put into Connect 1.
           if (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact') {
-            if (outcome === 'Connected' && talkSeconds > 0) {
-              updatePayload.stage = 'Connect 1'
-            } else if (outcome === 'No Answer') {
+            if (outcome === 'No Answer') {
               updatePayload.stage = 'Ringing'
             } else if (outcome === 'Call back') {
               updatePayload.stage = 'Call back'
@@ -698,10 +696,9 @@ export async function syncCallHippoCalls(options?: {
 
           await supabase.from('leads').update(updatePayload).eq('id', matchedLead.id)
 
-          if (updatePayload.stage === 'Connect 1' || updatePayload.stage === 'Call back') {
-            const eventName = updatePayload.stage === 'Call back' ? 'Schedule' : 'Contact'
+          if (updatePayload.stage === 'Call back') {
             sendMetaCrmEvent({
-              eventName,
+              eventName: 'Schedule',
               leadId: extractMetaLeadIdFromMetadata(matchedLead.metadata),
               crmLeadId: matchedLead.id,
               name: matchedLead.name,

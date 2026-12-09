@@ -12,12 +12,6 @@ export const dynamic = 'force-dynamic'
 export function mapStageToMetaEvent(stage?: string | null): string | null {
   switch (stage) {
     case 'Connected':
-    case 'Connect 1':
-    case 'Connected 1':
-    case 'Connect 2':
-    case 'Connected 2':
-    case 'Connect 3':
-    case 'Connected 3':
       return 'Contact'
     case 'Call back':
       return 'Schedule'
@@ -34,7 +28,9 @@ export function mapStageToMetaEvent(stage?: string | null): string | null {
     case 'New':
       return 'Lead'
     default:
-      // Negative/non-conversion stages ('Not connected', 'Not reachable', 'Not interested', 'Lost', 'Junk/duplicate')
+      // Unanswered / non-conversion stages ('Connect 1', 'Connect 2', 'Connect 3',
+      // 'Ringing', 'Not connected', 'Not reachable', 'Not interested', 'Lost', 'Junk/duplicate')
+      // Strictly skipped so Meta never optimizes ads for unanswered or bad leads!
       return null
   }
 }

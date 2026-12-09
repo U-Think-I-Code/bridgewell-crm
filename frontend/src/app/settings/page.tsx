@@ -902,7 +902,7 @@ export default function SettingsPage() {
                     )}
                   </div>
                   <p className="text-gray-500 text-xs mt-1">
-                    Server-to-server integration with Meta Events Manager. Automatically sends <strong>Lead</strong>, <strong>Contact</strong> (Connect 1-3), <strong>Schedule</strong> (Call back), <strong>Qualified</strong> (Qualified / Counselling done / Future prospect), <strong>SubmitApplication</strong>, and <strong>CompleteRegistration</strong> (Enrolled) signals back to Meta Ads.
+                    Server-to-server integration with Meta Events Manager. Sends <strong>Schedule</strong> (Call back), <strong>Qualified</strong> (Qualified / Counselling done / Future prospect), <strong>SubmitApplication</strong>, and <strong>CompleteRegistration</strong> (Offer / Enrolled) signals back to Meta Ads. Unanswered stages (Ringing, Connect 1–3, Not connected, Lost, Junk) are strictly skipped.
                   </p>
                 </div>
                 <button
