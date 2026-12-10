@@ -902,7 +902,7 @@ export default function SettingsPage() {
                     )}
                   </div>
                   <p className="text-gray-500 text-xs mt-1">
-                    Server-to-server integration with Meta Events Manager. Sends <strong>Contact</strong> (when CallHippo call connects &amp; talk &gt; 40s), <strong>Schedule</strong> (Call back), <strong>Qualified</strong> (Qualified / Counselling done / Future prospect), <strong>SubmitApplication</strong>, and <strong>CompleteRegistration</strong> (Offer / Enrolled) signals back to Meta Ads. Unanswered &amp; short calls (&le;40s, Ringing, Connect 1–3, Not connected, Lost, Junk) are strictly skipped.
+                    Server-to-server integration with Meta Events Manager. Sends <strong>Contact</strong> (when stage is Connected or CallHippo talk &gt; 40s), <strong>Schedule</strong> (Call back), <strong>Qualified</strong> (Qualified / Counselling done / Future prospect), <strong>SubmitApplication</strong>, and <strong>CompleteRegistration</strong> (Offer / Enrolled) signals back to Meta Ads. Unanswered &amp; short calls (&le;40s, Ringing, Not Connected 1–3, Not connected, Lost, Junk) are strictly skipped.
                   </p>
                 </div>
                 <button

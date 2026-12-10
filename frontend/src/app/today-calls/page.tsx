@@ -341,12 +341,14 @@ function TodayCallsContent() {
 
       if (selectedStage !== 'ALL') {
         const rowStage = r.leadStage || 'New'
-        if (selectedStage === 'Connect 1' || selectedStage === 'Connected 1') {
-          if (rowStage !== 'Connect 1' && rowStage !== 'Connected 1' && rowStage !== 'Connected') return false
-        } else if (selectedStage === 'Connect 2' || selectedStage === 'Connected 2') {
-          if (rowStage !== 'Connect 2' && rowStage !== 'Connected 2') return false
-        } else if (selectedStage === 'Connect 3' || selectedStage === 'Connected 3') {
-          if (rowStage !== 'Connect 3' && rowStage !== 'Connected 3') return false
+        if (selectedStage === 'Not Connected 1') {
+          if (rowStage !== 'Not Connected 1' && rowStage !== 'Connect 1') return false
+        } else if (selectedStage === 'Not Connected 2') {
+          if (rowStage !== 'Not Connected 2' && rowStage !== 'Connect 2') return false
+        } else if (selectedStage === 'Not Connected 3') {
+          if (rowStage !== 'Not Connected 3' && rowStage !== 'Connect 3') return false
+        } else if (selectedStage === 'Connected') {
+          if (rowStage !== 'Connected' && rowStage !== 'Connected 1') return false
         } else if (rowStage !== selectedStage) {
           return false
         }

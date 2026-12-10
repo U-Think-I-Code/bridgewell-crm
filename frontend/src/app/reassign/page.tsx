@@ -208,12 +208,14 @@ export default function LeadReassignmentPage() {
 
       if (selectedStage !== 'all') {
         const leadStage = l.stage || 'New'
-        if (selectedStage === 'Connect 1' || selectedStage === 'Connected 1') {
-          if (leadStage !== 'Connect 1' && leadStage !== 'Connected 1' && leadStage !== 'Connected') return false
-        } else if (selectedStage === 'Connect 2' || selectedStage === 'Connected 2') {
-          if (leadStage !== 'Connect 2' && leadStage !== 'Connected 2') return false
-        } else if (selectedStage === 'Connect 3' || selectedStage === 'Connected 3') {
-          if (leadStage !== 'Connect 3' && leadStage !== 'Connected 3') return false
+        if (selectedStage === 'Not Connected 1') {
+          if (leadStage !== 'Not Connected 1' && leadStage !== 'Connect 1') return false
+        } else if (selectedStage === 'Not Connected 2') {
+          if (leadStage !== 'Not Connected 2' && leadStage !== 'Connect 2') return false
+        } else if (selectedStage === 'Not Connected 3') {
+          if (leadStage !== 'Not Connected 3' && leadStage !== 'Connect 3') return false
+        } else if (selectedStage === 'Connected') {
+          if (leadStage !== 'Connected' && leadStage !== 'Connected 1') return false
         } else if (leadStage !== selectedStage) {
           return false
         }

@@ -28,8 +28,9 @@ export function mapStageToMetaEvent(stage?: string | null): string | null {
     case 'New':
       return 'Lead'
     default:
-      // Unanswered / non-conversion stages ('Connect 1', 'Connect 2', 'Connect 3',
-      // 'Ringing', 'Not connected', 'Not reachable', 'Not interested', 'Lost', 'Junk/duplicate')
+      // Unanswered / non-conversion stages ('Not Connected 1', 'Not Connected 2', 'Not Connected 3',
+      // legacy 'Connect 1'/'Connect 2'/'Connect 3', 'Ringing', 'Not connected', 'Not reachable',
+      // 'Not interested', 'Lost', 'Junk/duplicate')
       // Strictly skipped so Meta never optimizes ads for unanswered or bad leads!
       return null
   }

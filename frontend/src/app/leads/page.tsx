@@ -20,7 +20,7 @@ import { canManageLeads, isCounselor, isTeamLeader, isManager, parseUserTeamMeta
 import { notifyLeadAssigned } from '@/lib/notifications'
 
 const DEFAULT_STAGES = [
-  'New', 'Ringing', 'Call back', 'Not connected', 'Connect 1', 'Connect 2', 'Connect 3', 'Qualified',
+  'New', 'Ringing', 'Call back', 'Not connected', 'Not Connected 1', 'Not Connected 2', 'Not Connected 3', 'Connected', 'Qualified',
   'Counselling done', 'Documents in progress', 'Application submitted',
   'Offer received', 'Enrolled', 'Future prospect', 'Not reachable', 'Not interested', 'Lost', 'Junk/duplicate'
 ]
@@ -30,13 +30,16 @@ const getStageEmoji = (s: string) => {
     case 'New': return '✨'
     case 'Ringing': return '🔔'
     case 'Call back': return '📞'
-    case 'Not connected': return '📵'
+    case 'Not connected':
+    case 'Not Connected 1':
+    case 'Not Connected 2':
+    case 'Not Connected 3':
     case 'Connect 1':
-    case 'Connected 1':
-    case 'Connected': return '🟢'
     case 'Connect 2':
-    case 'Connected 2': return '🟢'
-    case 'Connect 3':
+    case 'Connect 3': return '📵'
+    case 'Connected':
+    case 'Connected 1':
+    case 'Connected 2':
     case 'Connected 3': return '🟢'
     case 'Qualified': return '🎯'
     case 'Counselling done': return '🗣️'
@@ -947,12 +950,14 @@ function LeadsContent() {
     for (let i = 0; i < counselorFilteredAllLeads.length; i++) {
       const s = counselorFilteredAllLeads[i].stage || 'New'
       counts[s] = (counts[s] || 0) + 1
-      if (s === 'Connected' || s === 'Connected 1') {
-        counts['Connect 1'] = (counts['Connect 1'] || 0) + 1
-      } else if (s === 'Connected 2') {
-        counts['Connect 2'] = (counts['Connect 2'] || 0) + 1
-      } else if (s === 'Connected 3') {
-        counts['Connect 3'] = (counts['Connect 3'] || 0) + 1
+      if (s === 'Connect 1') {
+        counts['Not Connected 1'] = (counts['Not Connected 1'] || 0) + 1
+      } else if (s === 'Connect 2') {
+        counts['Not Connected 2'] = (counts['Not Connected 2'] || 0) + 1
+      } else if (s === 'Connect 3') {
+        counts['Not Connected 3'] = (counts['Not Connected 3'] || 0) + 1
+      } else if (s === 'Connected 1') {
+        counts['Connected'] = (counts['Connected'] || 0) + 1
       }
     }
     return counts
@@ -1079,12 +1084,14 @@ function LeadsContent() {
 
       if (selectedStage !== 'ALL') {
         const leadStage = l.stage || 'New'
-        if (selectedStage === 'Connect 1' || selectedStage === 'Connected 1') {
-          if (leadStage !== 'Connect 1' && leadStage !== 'Connected 1' && leadStage !== 'Connected') return false
-        } else if (selectedStage === 'Connect 2' || selectedStage === 'Connected 2') {
-          if (leadStage !== 'Connect 2' && leadStage !== 'Connected 2') return false
-        } else if (selectedStage === 'Connect 3' || selectedStage === 'Connected 3') {
-          if (leadStage !== 'Connect 3' && leadStage !== 'Connected 3') return false
+        if (selectedStage === 'Not Connected 1') {
+          if (leadStage !== 'Not Connected 1' && leadStage !== 'Connect 1') return false
+        } else if (selectedStage === 'Not Connected 2') {
+          if (leadStage !== 'Not Connected 2' && leadStage !== 'Connect 2') return false
+        } else if (selectedStage === 'Not Connected 3') {
+          if (leadStage !== 'Not Connected 3' && leadStage !== 'Connect 3') return false
+        } else if (selectedStage === 'Connected') {
+          if (leadStage !== 'Connected' && leadStage !== 'Connected 1') return false
         } else if (leadStage !== selectedStage) {
           return false
         }
