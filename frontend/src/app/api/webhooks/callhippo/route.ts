@@ -457,8 +457,8 @@ export async function POST(request: NextRequest) {
 
     // Auto-update stage only on unanswered ringing / callback (never assign Connect 1-3 to Connected calls, since Connect 1-3 mean unanswered attempts)
     if ((outcome === 'Ringing' || outcome === 'No Answer') && (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact')) {
-      updatePayload.stage = 'Ringing'
-    } else if ((outcome === 'Callback' || outcome === 'Call back') && (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact' || matchedLead.stage === 'Ringing')) {
+      updatePayload.stage = 'Not connected'
+    } else if ((outcome === 'Callback' || outcome === 'Call back') && (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact' || matchedLead.stage === 'Not connected')) {
       updatePayload.stage = 'Call back'
     }
 

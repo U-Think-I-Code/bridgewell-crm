@@ -778,7 +778,7 @@ export default function LeadProfile() {
     // Direct synchronization: Call Outcome updates stage for unanswered / callback / junk outcomes
     // Note: Connect 1/2/3 mean unanswered attempts, so Connected leaves stage for counselor to mark Qualified / Counselling done
     let targetStage = lead.stage
-    if (outcome === 'Ringing') targetStage = 'Ringing'
+    if (outcome === 'Ringing') targetStage = 'Not connected'
     else if (outcome === 'Call back' || outcome === 'Callback') targetStage = 'Call back'
     else if (outcome === 'Not Connected' || outcome === 'Not connected') targetStage = 'Not connected'
     else if (outcome === 'Wrong Num' || outcome === 'Wrong Number') targetStage = 'Junk/duplicate'

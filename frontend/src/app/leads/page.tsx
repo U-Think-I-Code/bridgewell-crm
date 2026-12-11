@@ -20,7 +20,7 @@ import { canManageLeads, isCounselor, isTeamLeader, isManager, parseUserTeamMeta
 import { notifyLeadAssigned } from '@/lib/notifications'
 
 const DEFAULT_STAGES = [
-  'New', 'Ringing', 'Call back', 'Not connected', 'Not Connected 1', 'Not Connected 2', 'Not Connected 3', 'Connected', 'Qualified',
+  'New', 'Call back', 'Not connected', 'Not Connected 1', 'Not Connected 2', 'Not Connected 3', 'Connected', 'Qualified',
   'Counselling done', 'Documents in progress', 'Application submitted',
   'Offer received', 'Enrolled', 'Future prospect', 'Not reachable', 'Not interested', 'Lost', 'Junk/duplicate'
 ]

@@ -725,7 +725,7 @@ export async function syncCallHippoCalls(options?: {
           // Connect 1-3 mean unanswered call attempts, so Connected calls are never put into Connect 1.
           if (!matchedLead.stage || matchedLead.stage === 'New' || matchedLead.stage === 'Attempted contact') {
             if (outcome === 'No Answer') {
-              updatePayload.stage = 'Ringing'
+              updatePayload.stage = 'Not connected'
             } else if (outcome === 'Call back') {
               updatePayload.stage = 'Call back'
             }
