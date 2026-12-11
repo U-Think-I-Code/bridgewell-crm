@@ -245,10 +245,12 @@ export async function syncCallHippoCalls(options?: {
       const startDate = formatDateYYYYMMDD_IST(startDateObj)
       const endDate = formatDateYYYYMMDD_IST(endDateObj)
 
-      // 1. Fetch CallHippo call logs across pages (CallHippo caps limit at 20 when transcription/summary are included)
+      // 1. Fetch CallHippo call logs across pages with adaptive pageLimit fallback
+      // (CallHippo caps limit at 20 when transcription/summary are included; if it ever lowers further, fall back to 10)
       const allCallLogs: any[] = []
-      const pageLimit = 20
-      for (let skip = 0; skip < 1000; skip += pageLimit) {
+      let pageLimit = 20
+      let skip = 0
+      while (skip < 3000) {
         const res = await fetch('https://web.callhippo.com/v1/activityfeed', {
           method: 'POST',
           headers: {
@@ -267,6 +269,10 @@ export async function syncCallHippoCalls(options?: {
         })
 
         if (!res.ok) {
+          if (res.status === 400 && pageLimit > 10) {
+            pageLimit = 10
+            continue
+          }
           errors.push(`CallHippo API returned ${res.status}`)
           break
         }
@@ -275,6 +281,7 @@ export async function syncCallHippoCalls(options?: {
         const logs = json?.data?.callLogs || []
         allCallLogs.push(...logs)
         if (!json?.data?.hasNext || logs.length < pageLimit) break
+        skip += logs.length
       }
 
       totalFetched = allCallLogs.length
