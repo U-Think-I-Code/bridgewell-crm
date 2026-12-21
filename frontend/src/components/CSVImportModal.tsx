@@ -1,8 +1,8 @@
 'use client'
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
-import { 
-  X, Upload, CheckCircle2, Users, Shuffle, Check, 
+import {
+  X, Upload, CheckCircle2, Users, Shuffle, Check,
   AlertCircle, FileSpreadsheet, UserCheck, ChevronDown, ChevronUp,
   Sparkles, Layers, Eye, Plus, Trash2, Files, FileText, ArrowRight
 } from 'lucide-react'
@@ -36,13 +36,13 @@ function cleanHeaderTitle(raw: string): string {
   if (!raw) return 'Field'
   const clean = raw.trim()
   const lower = clean.toLowerCase().replace(/[^a-z0-9]/g, '')
-  
+
   if (lower.includes('i20') || lower.includes('i-20')) return 'I-20 Received From US University?'
   if (lower.includes('sevis')) return 'SEVIS I-901 Fee Paid?'
   if (lower.includes('whichusuniversity') || lower.includes('admitted')) return 'Admitted US University'
   if (lower.includes('onlineoffline') || lower === 'mode' || lower === 'campus') return 'Campus Mode (Online / Offline)'
   if (lower.includes('programinterestedin') || lower === 'programme' || lower === 'course') return 'Program Interested In'
-  
+
   // Format underscores or dashes into Title Case
   return clean
     .replace(/_/g, ' ')
@@ -55,7 +55,7 @@ function cleanHeaderTitle(raw: string): string {
 function formatFieldValue(val: any): string {
   if (val === null || val === undefined) return ''
   let str = String(val).trim()
-  
+
   // Security: prevent CSV formula injection (=, +, -, @)
   if (/^[=+\-@\t\r]/.test(str) && !/^\+?\d+$/.test(str)) {
     str = `'` + str
@@ -82,14 +82,14 @@ export default function CSVImportModal({
   const [activeFileIndex, setActiveFileIndex] = useState<number>(0)
   const [isDragging, setIsDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  
+
   // Counselors state
   const [counselors, setCounselors] = useState<Counselor[]>([])
   const [selectedCounselorIds, setSelectedCounselorIds] = useState<string[]>([])
   const [distributeEqually, setDistributeEqually] = useState(true)
   const [showCounselorList, setShowCounselorList] = useState(false)
   const [showMappingDetails, setShowMappingDetails] = useState(false)
-  
+
   const [loading, setLoading] = useState(false)
   const [importing, setImporting] = useState(false)
   const [importProgress, setImportProgress] = useState(0)
@@ -135,7 +135,7 @@ export default function CSVImportModal({
         .select('id, name, email, role, active')
         .eq('active', true)
         .order('name', { ascending: true })
-      
+
       const nonAdmins = (allUsers || []).filter(u => u.role !== 'manager')
       if (nonAdmins.length > 0) {
         setCounselors(nonAdmins)
@@ -155,8 +155,8 @@ export default function CSVImportModal({
 
       // Name
       if (map.name === undefined && (
-        norm === 'name' || norm === 'fullname' || norm === 'studentname' || 
-        norm === 'first_name' || norm === 'firstname' || norm === 'leadname' || 
+        norm === 'name' || norm === 'fullname' || norm === 'studentname' ||
+        norm === 'first_name' || norm === 'firstname' || norm === 'leadname' ||
         norm === 'clientname' || norm === 'applicantname' || norm === 'candidatename'
       )) {
         map.name = idx
@@ -164,8 +164,8 @@ export default function CSVImportModal({
 
       // Phone
       else if (map.phone === undefined && (
-        norm === 'phone' || norm === 'phonenumber' || norm === 'contact' || 
-        norm === 'contactnumber' || norm === 'mobile' || norm === 'mobilenumber' || 
+        norm === 'phone' || norm === 'phonenumber' || norm === 'contact' ||
+        norm === 'contactnumber' || norm === 'mobile' || norm === 'mobilenumber' ||
         norm === 'whatsapp' || norm === 'telephone' || norm === 'cell' ||
         norm === 'phoneno' || norm === 'mobileno' || norm === 'contactno'
       )) {
@@ -181,7 +181,7 @@ export default function CSVImportModal({
 
       // Course / Program
       else if (map.course === undefined && (
-        norm.includes('programinterestedin') || norm === 'programme' || 
+        norm.includes('programinterestedin') || norm === 'programme' ||
         norm === 'program' || norm === 'course' || norm === 'programmelevel' ||
         norm === 'degree' || norm.includes('courseinterested')
       )) {
@@ -190,7 +190,7 @@ export default function CSVImportModal({
 
       // Country
       else if (map.country === undefined && (
-        norm === 'country' || norm === 'targetcountry' || norm === 'preferredcountry' || 
+        norm === 'country' || norm === 'targetcountry' || norm === 'preferredcountry' ||
         norm === 'location' || norm === 'nationality' || norm === 'countrycode'
       )) {
         map.country = idx
@@ -198,7 +198,7 @@ export default function CSVImportModal({
 
       // Campus Mode (Online/Offline)
       else if (map.campus_mode === undefined && (
-        norm.includes('onlineoffline') || norm === 'campus' || 
+        norm.includes('onlineoffline') || norm === 'campus' ||
         norm === 'studymode' || norm === 'mode' || norm === 'attendance'
       )) {
         map.campus_mode = idx
@@ -206,7 +206,7 @@ export default function CSVImportModal({
 
       // Qualification
       else if (map.highest_qualification === undefined && (
-        norm === 'qualification' || norm === 'highestqualification' || 
+        norm === 'qualification' || norm === 'highestqualification' ||
         norm === 'education' || norm === 'degreelevel'
       )) {
         map.highest_qualification = idx
@@ -214,7 +214,7 @@ export default function CSVImportModal({
 
       // Source / Campaign
       else if (map.source === undefined && (
-        norm === 'source' || norm === 'leadsource' || norm === 'campaign' || 
+        norm === 'source' || norm === 'leadsource' || norm === 'campaign' ||
         norm === 'campaignname' || norm === 'adname' || norm === 'formname'
       )) {
         map.source = idx
@@ -261,10 +261,10 @@ export default function CSVImportModal({
       const worksheet = workbook.Sheets[firstSheetName]
 
       // Convert to array of rows
-      const rawRows: any[][] = XLSX.utils.sheet_to_json(worksheet, { 
-        header: 1, 
+      const rawRows: any[][] = XLSX.utils.sheet_to_json(worksheet, {
+        header: 1,
         defval: '',
-        blankrows: false 
+        blankrows: false
       })
 
       if (rawRows.length <= 1) {
@@ -436,15 +436,15 @@ export default function CSVImportModal({
       const phoneMap = new Map<string, any>()
       const emailMap = new Map<string, any>()
 
-      ;(dbLeads || []).forEach(lead => {
-        const core = normalizePhone(lead.phone)
-        if (core && core.length >= 7) {
-          phoneMap.set(core, lead)
-        }
-        if (lead.email) {
-          emailMap.set(String(lead.email).toLowerCase().trim(), lead)
-        }
-      })
+        ; (dbLeads || []).forEach(lead => {
+          const core = normalizePhone(lead.phone)
+          if (core && core.length >= 7) {
+            phoneMap.set(core, lead)
+          }
+          if (lead.email) {
+            emailMap.set(String(lead.email).toLowerCase().trim(), lead)
+          }
+        })
 
       const newLeadsToInsert: any[] = []
       const duplicatesToMerge: {
@@ -518,21 +518,21 @@ export default function CSVImportModal({
           const inferredServiceType = detectedRowService
           const detectedSapModule = inferredServiceType === 'sap_program'
             ? (detectSapSubProgram({
-                source: rawSource,
-                course: rawCourse,
-                programme_level: rawCourse,
-                metadata: {
-                  ...rawMetadata,
-                  service_type: 'sap_program',
-                  imported_file: file?.name || '',
-                  campaign_answers: campaignAnswers,
-                }
-              }) || 'SAP Program')
+              source: rawSource,
+              course: rawCourse,
+              programme_level: rawCourse,
+              metadata: {
+                ...rawMetadata,
+                service_type: 'sap_program',
+                imported_file: file?.name || '',
+                campaign_answers: campaignAnswers,
+              }
+            }) || 'SAP Program')
             : null
 
           // Check if lead already exists in DB or was already encountered in this multi-file batch
-          const matchedExisting = (corePhone && corePhone.length >= 7 ? phoneMap.get(corePhone) : null) || 
-                                  (cleanEmail ? emailMap.get(cleanEmail) : null)
+          const matchedExisting = (corePhone && corePhone.length >= 7 ? phoneMap.get(corePhone) : null) ||
+            (cleanEmail ? emailMap.get(cleanEmail) : null)
 
           if (matchedExisting) {
             // DUPLICATE DETECTED: Merge into existing lead
@@ -581,7 +581,7 @@ export default function CSVImportModal({
             // BRAND NEW LEAD: Round-robin counselor distribution
             fileNewCount++
             const phoneCountry = phoneResult.countryName && phoneResult.countryName !== 'Other'
-              ? phoneResult.countryName 
+              ? phoneResult.countryName
               : (inferCountryFromPhone(cleanedPhone) || null)
 
             const resolvedCountry = phoneCountry
@@ -733,7 +733,7 @@ export default function CSVImportModal({
   return (
     <div className="fixed inset-0 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in duration-200">
       <div className="bg-white border border-gray-200 rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden animate-in zoom-in-95 duration-200 max-h-[92vh] flex flex-col">
-        
+
         {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between shrink-0 bg-gray-50/70">
           <div className="flex items-center gap-2.5">
@@ -750,8 +750,8 @@ export default function CSVImportModal({
               <p className="text-xs text-gray-500">Select multiple files at once • Auto-detects campaign headings &amp; distributes leads</p>
             </div>
           </div>
-          <button 
-            onClick={onClose} 
+          <button
+            onClick={onClose}
             className="text-gray-400 hover:text-gray-900 transition-colors p-1.5 hover:bg-gray-100 rounded-lg cursor-pointer"
           >
             <X size={18} />
@@ -770,7 +770,7 @@ export default function CSVImportModal({
               <h2 className="text-2xl font-bold text-gray-900 tracking-tight">
                 {successData.total} Leads Processed Across {successData.fileCount} File{successData.fileCount > 1 ? 's' : ''}!
               </h2>
-              
+
               <div className="flex items-center justify-center gap-2.5 mt-3 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-2xs">
                   🚀 {successData.newCount} New Leads Created
@@ -786,11 +786,11 @@ export default function CSVImportModal({
               </div>
 
               <p className="text-sm text-gray-500 mt-3 max-w-md mx-auto leading-relaxed">
-                {successData.duplicateCount > 0 
+                {successData.duplicateCount > 0
                   ? `Duplicate phones/emails were safely merged into existing student profiles without creating duplicate rows. Any junk leads were auto-revived.`
                   : distributeEqually && activeSelectedCounselors.length > 0
-                  ? `All leads with their complete campaign details have been divided equally among your ${activeSelectedCounselors.length} counselors.`
-                  : 'All leads and campaign questions have been saved to your pipeline.'}
+                    ? `All leads with their complete campaign details have been divided equally among your ${activeSelectedCounselors.length} counselors.`
+                    : 'All leads and campaign questions have been saved to your pipeline.'}
               </p>
             </div>
 
@@ -862,10 +862,10 @@ export default function CSVImportModal({
           </div>
         ) : (
           <div className="p-6 space-y-5 overflow-y-auto flex-1">
-            
+
             {/* Step 1: Multiple File Dropzone */}
             {parsedFiles.length === 0 ? (
-              <div 
+              <div
                 onDragOver={(e) => { e.preventDefault(); setIsDragging(true) }}
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={(e) => {
@@ -875,18 +875,17 @@ export default function CSVImportModal({
                     handleFilesAdded(e.dataTransfer.files)
                   }
                 }}
-                className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all relative cursor-pointer group ${
-                  isDragging ? 'border-black bg-gray-100/70 scale-[1.01]' : 'border-gray-300 hover:border-black hover:bg-gray-50/50'
-                }`}
+                className={`border-2 border-dashed rounded-2xl p-10 text-center transition-all relative cursor-pointer group ${isDragging ? 'border-black bg-gray-100/70 scale-[1.01]' : 'border-gray-300 hover:border-black hover:bg-gray-50/50'
+                  }`}
               >
-                <input 
-                  type="file" 
+                <input
+                  type="file"
                   multiple
-                  accept=".csv, .xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel" 
+                  accept=".csv, .xlsx, .xls, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/vnd.ms-excel"
                   onChange={(e) => {
                     if (e.target.files) handleFilesAdded(e.target.files)
-                  }} 
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" 
+                  }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
                 />
                 <div className="w-14 h-14 bg-gray-100 text-gray-500 rounded-2xl flex items-center justify-center mx-auto mb-4 group-hover:bg-black group-hover:text-white transition-all shadow-xs">
                   <Upload size={24} />
@@ -911,7 +910,7 @@ export default function CSVImportModal({
             ) : (
               /* Files Loaded View */
               <div className="space-y-4">
-                
+
                 {/* Multi-File Summary Bar */}
                 <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
@@ -987,16 +986,14 @@ export default function CSVImportModal({
                         <div
                           key={pFile.id}
                           onClick={() => setActiveFileIndex(idx)}
-                          className={`p-3 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between gap-2 shadow-2xs ${
-                            isActive 
-                              ? 'bg-blue-50/70 border-blue-400 ring-1 ring-blue-300' 
-                              : 'bg-white border-gray-200 hover:border-gray-300 hover:bg-gray-50/50'
-                          }`}
+                          className={`p-3 rounded-xl border text-xs cursor-pointer transition-all flex items-center justify-between gap-2 shadow-2xs ${isActive
+                            ? 'bg-blue-50/70 border-blue-400 ring-1 ring-blue-300'
+                            : 'bg-white border-gray-200 hover:border-gray-300 hover:bg-gray-50/50'
+                            }`}
                         >
                           <div className="flex items-center gap-2.5 truncate">
-                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                              isMapped ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                            }`}>
+                            <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${isMapped ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                              }`}>
                               <FileSpreadsheet size={15} />
                             </div>
                             <div className="truncate">
@@ -1092,8 +1089,8 @@ export default function CSVImportModal({
                               onChange={(e) => {
                                 const rawVal = e.target.value
                                 handleUpdateFileMapping(
-                                  activeFileIndex, 
-                                  f.db, 
+                                  activeFileIndex,
+                                  f.db,
                                   rawVal === '' ? undefined : Number(rawVal)
                                 )
                               }}
@@ -1158,11 +1155,11 @@ export default function CSVImportModal({
                       </div>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer mt-1">
-                      <input 
-                        type="checkbox" 
-                        checked={distributeEqually} 
-                        onChange={e => setDistributeEqually(e.target.checked)} 
-                        className="sr-only peer" 
+                      <input
+                        type="checkbox"
+                        checked={distributeEqually}
+                        onChange={e => setDistributeEqually(e.target.checked)}
+                        className="sr-only peer"
                       />
                       <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-black"></div>
                     </label>
@@ -1236,8 +1233,8 @@ export default function CSVImportModal({
 
                   {importing && (
                     <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                      <div 
-                        className="bg-black h-full transition-all duration-300 ease-out" 
+                      <div
+                        className="bg-black h-full transition-all duration-300 ease-out"
                         style={{ width: `${importProgress}%` }}
                       />
                     </div>

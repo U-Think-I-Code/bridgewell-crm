@@ -29,13 +29,13 @@ export default function AddLeadModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
-    
+
     // Clean and standardize phone to E.164 (stripping +44(0) / +440 domestic trunk zeros)
     const phoneResult = cleanPhoneE164(phone)
     const cleanedPhone = phoneResult.cleanedE164Phone
     const corePhone = normalizePhone(cleanedPhone)
     const cleanEmail = email ? email.trim().toLowerCase() : ''
-    
+
     let existingQuery = supabase
       .from('leads')
       .select('id, name, phone, email, stage, metadata')
@@ -49,7 +49,7 @@ export default function AddLeadModal({
     }
 
     const { data: existing } = await existingQuery.limit(1)
-    
+
     if (existing && existing.length > 0) {
       const match = existing[0]
       const isJunk = match.stage === 'Junk/duplicate'
@@ -80,16 +80,16 @@ export default function AddLeadModal({
     const detectedCountry = phoneResult.countryName !== 'Other' ? phoneResult.countryName : (inferCountryFromPhone(cleanedPhone) || null)
 
     const { error } = await supabase.from('leads').insert([
-      { 
-        name, 
-        phone: cleanedPhone, 
-        email, 
-        source, 
+      {
+        name,
+        phone: cleanedPhone,
+        email,
+        source,
         course: serviceType === 'sap_program' ? programmeLevel : null,
-        programme_level: programmeLevel, 
+        programme_level: programmeLevel,
         country: detectedCountry,
-        highest_qualification: highestQualification, 
-        work_experience: workExperience, 
+        highest_qualification: highestQualification,
+        work_experience: workExperience,
         budget_range: budgetRange,
         stage: 'New',
         metadata: {
@@ -115,7 +115,7 @@ export default function AddLeadModal({
       <div className="bg-white border border-gray-200 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-300 max-h-[90vh] flex flex-col">
         <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between shrink-0 bg-gray-50/50">
           <h3 className="text-lg font-semibold text-gray-900">Add New Lead</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-900 transition-colors p-1 hover:bg-gray-100 rounded-md"><X size={20}/></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-900 transition-colors p-1 hover:bg-gray-100 rounded-md"><X size={20} /></button>
         </div>
         <form onSubmit={handleSubmit} className="p-6 space-y-8 overflow-y-auto">
           {/* Service Stream Track Selector */}
@@ -128,11 +128,10 @@ export default function AddLeadModal({
                   setServiceType('study_abroad')
                   if (SAP_SUB_PROGRAMS.includes(programmeLevel as any)) setProgrammeLevel('Bachelor')
                 }}
-                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  serviceType === 'study_abroad'
-                    ? 'bg-blue-50 border-blue-500 text-blue-700 ring-2 ring-blue-200 font-bold shadow-xs'
-                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-                }`}
+                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${serviceType === 'study_abroad'
+                  ? 'bg-blue-50 border-blue-500 text-blue-700 ring-2 ring-blue-200 font-bold shadow-xs'
+                  : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                  }`}
               >
                 <span>🎓 Study Abroad</span>
               </button>
@@ -142,11 +141,10 @@ export default function AddLeadModal({
                   setServiceType('visa_process')
                   if (SAP_SUB_PROGRAMS.includes(programmeLevel as any)) setProgrammeLevel('Bachelor')
                 }}
-                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  serviceType === 'visa_process'
-                    ? 'bg-indigo-50 border-indigo-500 text-indigo-700 ring-2 ring-indigo-200 font-bold shadow-xs'
-                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-                }`}
+                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${serviceType === 'visa_process'
+                  ? 'bg-indigo-50 border-indigo-500 text-indigo-700 ring-2 ring-indigo-200 font-bold shadow-xs'
+                  : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                  }`}
               >
                 <span>🛂 Visa Process</span>
               </button>
@@ -156,11 +154,10 @@ export default function AddLeadModal({
                   setServiceType('sap_program')
                   if (!SAP_SUB_PROGRAMS.includes(programmeLevel as any)) setProgrammeLevel('SAP FICO')
                 }}
-                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  serviceType === 'sap_program'
-                    ? 'bg-teal-50 border-teal-600 text-teal-800 ring-2 ring-teal-200 font-bold shadow-xs'
-                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
-                }`}
+                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${serviceType === 'sap_program'
+                  ? 'bg-teal-50 border-teal-600 text-teal-800 ring-2 ring-teal-200 font-bold shadow-xs'
+                  : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                  }`}
               >
                 <span>💼 SAP Programs</span>
               </button>
@@ -186,8 +183,8 @@ export default function AddLeadModal({
           </div>
 
           <div className="space-y-4 pt-6 border-t border-gray-100">
-             <h4 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">Background & Interest</h4>
-             <div className="grid grid-cols-2 gap-4">
+            <h4 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">Background & Interest</h4>
+            <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">
                   {serviceType === 'sap_program' ? 'SAP Program Module *' : 'Programme Level'}
@@ -227,11 +224,11 @@ export default function AddLeadModal({
               </div>
             </div>
             <div>
-               <label className="block text-sm font-medium text-gray-700 mb-1.5">Budget Range</label>
-               <input type="text" value={budgetRange} onChange={e => setBudgetRange(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-gray-200 text-gray-900 rounded-lg focus:outline-none focus:ring-4 focus:ring-gray-100 focus:border-gray-400 transition-all text-sm" placeholder="e.g. $10k - $20k" />
+              <label className="block text-sm font-medium text-gray-700 mb-1.5">Budget Range</label>
+              <input type="text" value={budgetRange} onChange={e => setBudgetRange(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-gray-200 text-gray-900 rounded-lg focus:outline-none focus:ring-4 focus:ring-gray-100 focus:border-gray-400 transition-all text-sm" placeholder="e.g. $10k - $20k" />
             </div>
           </div>
-          
+
           <div className="mt-8 pt-6 border-t border-gray-100 flex justify-end gap-3 shrink-0">
             <button type="button" onClick={onClose} className="px-5 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50 rounded-lg transition-colors border border-transparent">Cancel</button>
             <button type="submit" disabled={loading} className="px-6 py-2.5 text-sm font-medium text-white bg-black hover:bg-gray-800 rounded-lg shadow-sm transition-all disabled:opacity-50">
