@@ -4,17 +4,26 @@ import { supabase } from '@/lib/supabase'
 import { X } from 'lucide-react'
 import { normalizePhone, cleanPhoneE164 } from '@/lib/phoneHelper'
 import { inferCountryFromPhone } from '@/lib/countryHelper'
+import { LeadServiceType, SAP_SUB_PROGRAMS } from '@/lib/leadTypeHelper'
 
-export default function AddLeadModal({ onClose, onSuccess }: { onClose: () => void, onSuccess: () => void }) {
+export default function AddLeadModal({
+  onClose,
+  onSuccess,
+  defaultServiceType = 'study_abroad'
+}: {
+  onClose: () => void
+  onSuccess: () => void
+  defaultServiceType?: LeadServiceType
+}) {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [source, setSource] = useState('Website')
-  const [programmeLevel, setProgrammeLevel] = useState('Bachelor')
+  const [programmeLevel, setProgrammeLevel] = useState(defaultServiceType === 'sap_program' ? 'SAP FICO' : 'Bachelor')
   const [highestQualification, setHighestQualification] = useState('')
   const [workExperience, setWorkExperience] = useState('')
   const [budgetRange, setBudgetRange] = useState('')
-  const [serviceType, setServiceType] = useState<'study_abroad' | 'visa_process'>('study_abroad')
+  const [serviceType, setServiceType] = useState<LeadServiceType>(defaultServiceType)
   const [loading, setLoading] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -76,6 +85,7 @@ export default function AddLeadModal({ onClose, onSuccess }: { onClose: () => vo
         phone: cleanedPhone, 
         email, 
         source, 
+        course: serviceType === 'sap_program' ? programmeLevel : null,
         programme_level: programmeLevel, 
         country: detectedCountry,
         highest_qualification: highestQualification, 
@@ -84,6 +94,7 @@ export default function AddLeadModal({ onClose, onSuccess }: { onClose: () => vo
         stage: 'New',
         metadata: {
           service_type: serviceType,
+          ...(serviceType === 'sap_program' ? { sap_program: programmeLevel } : {}),
           phone_region: phoneResult.region,
           phone_status: phoneResult.statusNotes
         }
@@ -110,28 +121,48 @@ export default function AddLeadModal({ onClose, onSuccess }: { onClose: () => vo
           {/* Service Stream Track Selector */}
           <div>
             <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">Service Track *</label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2.5">
               <button
                 type="button"
-                onClick={() => setServiceType('study_abroad')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                onClick={() => {
+                  setServiceType('study_abroad')
+                  if (SAP_SUB_PROGRAMS.includes(programmeLevel as any)) setProgrammeLevel('Bachelor')
+                }}
+                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   serviceType === 'study_abroad'
                     ? 'bg-blue-50 border-blue-500 text-blue-700 ring-2 ring-blue-200 font-bold shadow-xs'
                     : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
                 }`}
               >
-                <span>🎓 Study Abroad (Admissions)</span>
+                <span>🎓 Study Abroad</span>
               </button>
               <button
                 type="button"
-                onClick={() => setServiceType('visa_process')}
-                className={`px-4 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                onClick={() => {
+                  setServiceType('visa_process')
+                  if (SAP_SUB_PROGRAMS.includes(programmeLevel as any)) setProgrammeLevel('Bachelor')
+                }}
+                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   serviceType === 'visa_process'
                     ? 'bg-indigo-50 border-indigo-500 text-indigo-700 ring-2 ring-indigo-200 font-bold shadow-xs'
                     : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
                 }`}
               >
-                <span>🛂 Visa Process (F-1 / SEVIS)</span>
+                <span>🛂 Visa Process</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setServiceType('sap_program')
+                  if (!SAP_SUB_PROGRAMS.includes(programmeLevel as any)) setProgrammeLevel('SAP FICO')
+                }}
+                className={`px-3 py-2.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  serviceType === 'sap_program'
+                    ? 'bg-teal-50 border-teal-600 text-teal-800 ring-2 ring-teal-200 font-bold shadow-xs'
+                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                }`}
+              >
+                <span>💼 SAP Programs</span>
               </button>
             </div>
           </div>
@@ -158,11 +189,21 @@ export default function AddLeadModal({ onClose, onSuccess }: { onClose: () => vo
              <h4 className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">Background & Interest</h4>
              <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Programme Level</label>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  {serviceType === 'sap_program' ? 'SAP Program Module *' : 'Programme Level'}
+                </label>
                 <select value={programmeLevel} onChange={e => setProgrammeLevel(e.target.value)} className="w-full px-4 py-2.5 bg-white border border-gray-200 text-gray-900 rounded-lg focus:outline-none focus:ring-4 focus:ring-gray-100 focus:border-gray-400 transition-all text-sm outline-none">
-                  <option>Bachelor</option>
-                  <option>Master</option>
-                  <option>Doctorate</option>
+                  {serviceType === 'sap_program' ? (
+                    SAP_SUB_PROGRAMS.map(mod => (
+                      <option key={mod} value={mod}>{mod}</option>
+                    ))
+                  ) : (
+                    <>
+                      <option>Bachelor</option>
+                      <option>Master</option>
+                      <option>Doctorate</option>
+                    </>
+                  )}
                 </select>
               </div>
               <div>

@@ -664,22 +664,26 @@ export function matchesCountryFilter(
  * Filter matcher for Programme / Degree level dropdown
  */
 export function matchesProgrammeFilter(
-  lead: { programme_level?: string | null; course?: string | null; metadata?: any },
+  lead: { programme_level?: string | null; course?: string | null; source?: string | null; metadata?: any },
   filter: string
 ): boolean {
   if (!filter || filter === 'ALL' || filter === 'all') return true
 
   const pLevel = lead.programme_level || ''
   const course = lead.course || ''
+  const source = lead.source || ''
   let meta = ''
   if (lead.metadata) {
     if (typeof lead.metadata === 'string') {
       meta = lead.metadata
     } else if (typeof lead.metadata === 'object') {
-      meta = `${lead.metadata.degree || ''} ${lead.metadata.course || ''} ${lead.metadata.qualification || ''} ${lead.metadata.program || ''}`
+      const answersStr = lead.metadata.campaign_answers
+        ? Object.entries(lead.metadata.campaign_answers).map(([k, v]) => `${k} ${v}`).join(' ')
+        : ''
+      meta = `${lead.metadata.degree || ''} ${lead.metadata.course || ''} ${lead.metadata.qualification || ''} ${lead.metadata.program || ''} ${lead.metadata.sap_program || ''} ${lead.metadata.campaign_name || ''} ${lead.metadata.ad_name || ''} ${lead.metadata.form_name || ''} ${answersStr}`
     }
   }
-  const combined = `${pLevel} ${course} ${meta}`.toLowerCase()
+  const combined = `${pLevel} ${course} ${source} ${meta}`.toLowerCase()
 
   if (filter === 'Master') {
     return (
@@ -701,6 +705,16 @@ export function matchesProgrammeFilter(
 
   if (filter === 'Doctorate') {
     return DOCTORATE_REGEX.test(combined)
+  }
+
+  if (filter === 'SAP FICO') {
+    return /\b(sap[\s_-]*fico|fico|fi[\s/-]*co)\b/i.test(combined)
+  }
+  if (filter === 'SAP HANA') {
+    return /\b(sap[\s_-]*hana|hana)\b/i.test(combined)
+  }
+  if (filter === 'SAP S/4HANA') {
+    return /\b(s\/4\s*hana|s4\s*hana|s\/4hana|s4hana|sap\s*s4)\b/i.test(combined)
   }
 
   return combined.includes(filter.toLowerCase())

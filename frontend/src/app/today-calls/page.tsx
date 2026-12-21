@@ -48,7 +48,7 @@ interface CallRow {
   callText?: string
   counselorId?: string
   counselorName?: string
-  serviceTrack: 'visa_process' | 'study_abroad'
+  serviceTrack: 'visa_process' | 'study_abroad' | 'sap_program'
 }
 
 function TodayCallsContent() {
@@ -77,8 +77,8 @@ function TodayCallsContent() {
   // Search query
   const [searchTerm, setSearchTerm] = useState<string>('')
 
-  // Service Stream: 'all' | 'study_abroad' | 'visa_process'
-  const [serviceFilter, setServiceFilter] = useState<'all' | 'study_abroad' | 'visa_process'>('all')
+  // Service Stream: 'all' | 'study_abroad' | 'visa_process' | 'sap_program'
+  const [serviceFilter, setServiceFilter] = useState<'all' | 'study_abroad' | 'visa_process' | 'sap_program'>('all')
 
   // Raw DB data
   const [activities, setActivities] = useState<any[]>([])
@@ -150,7 +150,7 @@ function TodayCallsContent() {
           .select('id, name, email, phone, country, source, stage, owner_id, priority, created_at, course, programme_level, last_call_outcome, metadata, owner:owner_id(name)')
           .in('id', chunk)
         if (leadsError) console.error('Error fetching leads:', leadsError)
-        ;(leadsChunk || []).forEach(l => lMap.set(l.id, l))
+          ; (leadsChunk || []).forEach(l => lMap.set(l.id, l))
       }
       setLeadsMap(lMap)
     } catch (err) {
@@ -173,7 +173,7 @@ function TodayCallsContent() {
           .then(res => {
             if (res?.newlyInserted > 0 || res?.updatedExisting > 0) fetchData()
           })
-          .catch(() => {})
+          .catch(() => { })
       }
       triggerSync()
 
@@ -470,8 +470,8 @@ function TodayCallsContent() {
           <button
             onClick={() => setDateRange('today')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${dateRange === 'today'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-gray-600 hover:text-black hover:bg-white/60'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-gray-600 hover:text-black hover:bg-white/60'
               }`}
           >
             ⚡ Today
@@ -479,8 +479,8 @@ function TodayCallsContent() {
           <button
             onClick={() => setDateRange('yesterday')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${dateRange === 'yesterday'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-gray-600 hover:text-black hover:bg-white/60'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-gray-600 hover:text-black hover:bg-white/60'
               }`}
           >
             ⏪ Yesterday
@@ -488,8 +488,8 @@ function TodayCallsContent() {
           <button
             onClick={() => setDateRange('last7')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${dateRange === 'last7'
-                ? 'bg-black text-white shadow-xs'
-                : 'text-gray-600 hover:text-black hover:bg-white/60'
+              ? 'bg-black text-white shadow-xs'
+              : 'text-gray-600 hover:text-black hover:bg-white/60'
               }`}
           >
             🗓️ Last 7 Days
@@ -497,8 +497,8 @@ function TodayCallsContent() {
           <button
             onClick={() => setDateRange('custom')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${dateRange === 'custom'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'text-gray-600 hover:text-black hover:bg-white/60'
+              ? 'bg-purple-600 text-white shadow-xs'
+              : 'text-gray-600 hover:text-black hover:bg-white/60'
               }`}
           >
             ✏️ Custom Range
@@ -508,7 +508,7 @@ function TodayCallsContent() {
               setLoading(true)
               try {
                 await fetch('/api/callhippo/sync?force=1&days=2')
-              } catch {}
+              } catch { }
               await fetchData()
             }}
             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-emerald-700 border border-emerald-200 hover:bg-emerald-50 transition-all cursor-pointer shadow-2xs"
@@ -665,6 +665,7 @@ function TodayCallsContent() {
               <option value="all">🌐 All Services</option>
               <option value="study_abroad">🎓 Study Abroad</option>
               <option value="visa_process">🛂 Visa Process</option>
+              <option value="sap_program">💼 SAP Programs</option>
             </select>
           </div>
         </div>
@@ -747,7 +748,11 @@ function TodayCallsContent() {
                             <span className="font-bold text-gray-900">{row.leadName}</span>
                           )}
                           <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                            {row.serviceTrack === 'visa_process' ? (
+                            {row.serviceTrack === 'sap_program' ? (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200 shadow-2xs">
+                                💼 SAP Program
+                              </span>
+                            ) : row.serviceTrack === 'visa_process' ? (
                               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs">
                                 🛂 Visa Process
                               </span>
@@ -888,8 +893,8 @@ function TodayCallsContent() {
                             disabled={updatingStageId === row.leadId}
                             onChange={(e) => handleStageChange(row.leadId, e.target.value)}
                             className={`text-xs font-semibold px-2.5 py-1 rounded-md border outline-none cursor-pointer transition-all shadow-2xs ${updatingStageId === row.leadId
-                                ? 'opacity-50 cursor-wait bg-gray-100 text-gray-400'
-                                : getStageBadgeClass(row.leadStage)
+                              ? 'opacity-50 cursor-wait bg-gray-100 text-gray-400'
+                              : getStageBadgeClass(row.leadStage)
                               }`}
                           >
                             {stages.map(s => (

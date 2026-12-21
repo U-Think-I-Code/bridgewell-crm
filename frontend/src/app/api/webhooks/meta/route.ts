@@ -5,6 +5,7 @@ export const dynamic = 'force-dynamic'
 import { normalizePhone, cleanPhoneE164 } from '@/lib/phoneHelper'
 import { notifyLeadAssigned } from '@/lib/notifications'
 import { sendMetaCrmEvent, resolveMetaConfig, extractMetaLeadIdFromMetadata } from '@/lib/metaConversions'
+import { getLeadServiceType, detectSapSubProgram } from '@/lib/leadTypeHelper'
 import crypto from 'crypto'
 
 // Verify token for Meta webhook handshake (configurable via env)
@@ -532,12 +533,45 @@ export async function POST(request: NextRequest) {
       phone: cleanPhone,
     })
 
-    // Differentiate source so it's instantly recognizable (e.g. "Meta Ads - USA")
-    const formattedSource = targetCountry && targetCountry !== 'Global'
-      ? `Meta Ads - ${targetCountry}`
-      : (leadData.source || 'Meta Ads')
-
     const campaignAnswers = leadData.campaign_answers || {}
+
+    // Detect Service Track (SAP Program vs Visa Process vs Study Abroad)
+    const detectedServiceType = getLeadServiceType({
+      source: leadData.source,
+      course: leadData.course,
+      programme_level: leadData.programme_level,
+      country: targetCountry,
+      phone: cleanPhone,
+      metadata: {
+        campaign_name: leadData.campaign_name,
+        ad_name: leadData.ad_name,
+        adset_name: leadData.adset_name,
+        form_name: leadData.form_name,
+        campaign_answers: campaignAnswers,
+      },
+    })
+    const sapSubProgram = detectedServiceType === 'sap_program'
+      ? (detectSapSubProgram({
+          source: leadData.source,
+          course: leadData.course,
+          programme_level: leadData.programme_level,
+          metadata: {
+            service_type: 'sap_program',
+            campaign_name: leadData.campaign_name,
+            ad_name: leadData.ad_name,
+            adset_name: leadData.adset_name,
+            form_name: leadData.form_name,
+            campaign_answers: campaignAnswers,
+          },
+        }) || 'SAP Program')
+      : null
+
+    // Differentiate source so it's instantly recognizable (e.g. "Meta Ads - SAP FICO" or "Meta Ads - USA")
+    const formattedSource = detectedServiceType === 'sap_program'
+      ? (sapSubProgram && sapSubProgram !== 'SAP Program' ? `Meta Ads - ${sapSubProgram}` : 'Meta Ads - SAP')
+      : (targetCountry && targetCountry !== 'Global'
+          ? `Meta Ads - ${targetCountry}`
+          : (leadData.source || 'Meta Ads'))
 
     // 1. Robust Phone & Email Duplicate Detection & Auto-Merge
     const corePhone = normalizePhone(cleanPhone)
@@ -593,6 +627,8 @@ export async function POST(request: NextRequest) {
         const updatePayload: any = {
           metadata: {
             ...existingMeta,
+            service_type: existingMeta.service_type || detectedServiceType,
+            ...(sapSubProgram && !existingMeta.sap_program ? { sap_program: sapSubProgram } : {}),
             campaign_answers: mergedAnswers,
             duplicate_enquiries: [newEnquiryRecord, ...prevDuplicates].slice(0, 10),
             last_re_enquiry_at: new Date().toISOString(),
@@ -653,6 +689,8 @@ export async function POST(request: NextRequest) {
 
     // Metadata payload to preserve all campaign, ad, form details & qualification answers
     const leadMetadata = {
+      service_type: detectedServiceType,
+      ...(sapSubProgram ? { sap_program: sapSubProgram } : {}),
       campaign_name: leadData.campaign_name || null,
       ad_name: leadData.ad_name || null,
       adset_name: leadData.adset_name || null,
@@ -675,8 +713,8 @@ export async function POST(request: NextRequest) {
           email: leadData.email || null,
           country: targetCountry,
           source: formattedSource,
-          course: leadData.course || null,
-          programme_level: leadData.programme_level || null,
+          course: leadData.course || sapSubProgram || null,
+          programme_level: leadData.programme_level || sapSubProgram || null,
           metadata: leadMetadata,
           stage: 'New',
           owner_id: null,
@@ -727,11 +765,17 @@ export async function POST(request: NextRequest) {
     await supabase.from('notifications').insert([
       {
         recipient_id: null, // Broadcast to Admin
-        title: `${countryFlag} New [${targetCountry}] Ad Lead: ${leadData.name}`,
-        message: `From ${targetCountry} Campaign (${leadData.campaign_name || formattedSource}). Phone: ${cleanPhone || 'No phone'}. Unassigned — please assign to counselor.`,
+        title: detectedServiceType === 'sap_program'
+          ? `💼 New [${sapSubProgram || 'SAP Program'}] Ad Lead: ${leadData.name}`
+          : `${countryFlag} New [${targetCountry}] Ad Lead: ${leadData.name}`,
+        message: detectedServiceType === 'sap_program'
+          ? `From SAP Campaign (${leadData.campaign_name || formattedSource}). Phone: ${cleanPhone || 'No phone'}. Unassigned — please assign to counselor.`
+          : `From ${targetCountry} Campaign (${leadData.campaign_name || formattedSource}). Phone: ${cleanPhone || 'No phone'}. Unassigned — please assign to counselor.`,
         type: 'lead_assigned',
         priority: 'high',
-        link: `/reassign?country=${encodeURIComponent(targetCountry)}`,
+        link: detectedServiceType === 'sap_program'
+          ? '/sap-leads'
+          : `/reassign?country=${encodeURIComponent(targetCountry)}`,
         is_read: false,
       },
     ])

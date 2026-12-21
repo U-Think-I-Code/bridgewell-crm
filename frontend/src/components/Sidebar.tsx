@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { Activity, LayoutDashboard, Users, Calendar, CalendarDays, Settings, LogOut, Search, UserCheck, BarChart3, Bell, Megaphone, ArrowLeftRight, AlarmClock, Clock, ClipboardList, GraduationCap, Phone, PhoneCall } from 'lucide-react'
+import { Activity, LayoutDashboard, Users, Calendar, CalendarDays, Settings, LogOut, Search, UserCheck, BarChart3, Bell, Megaphone, ArrowLeftRight, AlarmClock, Clock, ClipboardList, GraduationCap, Phone, PhoneCall, Briefcase } from 'lucide-react'
 import { useAuth } from '@/components/AuthWrapper'
 import { useNotifications } from '@/components/NotificationContext'
 import { canManageLeads, isManager } from '@/lib/teamHelper'
@@ -34,6 +34,7 @@ export default function Sidebar() {
   const links = [
     { name: 'Dashboard', href: '/', icon: LayoutDashboard },
     { name: 'Leads', href: '/leads', icon: Users },
+    { name: 'SAP Programs', href: '/sap-leads', icon: Briefcase },
     { name: 'Enrolled', href: '/enrolled', icon: GraduationCap },
     { name: 'Reminders', href: '/reminders', icon: AlarmClock },
     { name: 'Calendar', href: '/calendar', icon: CalendarDays },
@@ -50,7 +51,8 @@ export default function Sidebar() {
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
     if (searchQuery.trim()) {
-      router.push(`/leads?search=${encodeURIComponent(searchQuery)}`)
+      const targetBase = pathname?.startsWith('/sap-leads') ? '/sap-leads' : '/leads'
+      router.push(`${targetBase}?search=${encodeURIComponent(searchQuery)}`)
       setSearchQuery('')
     }
   }

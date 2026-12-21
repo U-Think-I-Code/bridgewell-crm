@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx'
 import { getLeadLastCallTime } from './lastCallHelper'
 import { getLeadAssignedTime } from './assignedDateHelper'
 import { getLeadEffectiveCountry } from './countryHelper'
-import { getLeadServiceType } from './leadTypeHelper'
+import { getLeadServiceType, detectSapSubProgram } from './leadTypeHelper'
 
 export type ExportFormat = 'xlsx' | 'csv'
 
@@ -36,7 +36,10 @@ export function exportLeadsToFile(
     const lastCallIso = getLeadLastCallTime(lead)
     const assignedIso = lead.owner_id ? getLeadAssignedTime(lead) : null
     const effectiveCountry = getLeadEffectiveCountry(lead) || lead.country || ''
-    const serviceLabel = getLeadServiceType(lead) === 'visa_process' ? 'Visa Process' : 'Study Abroad'
+    const sType = getLeadServiceType(lead)
+    const serviceLabel = sType === 'sap_program'
+      ? (detectSapSubProgram(lead) || 'SAP Program')
+      : sType === 'visa_process' ? 'Visa Process' : 'Study Abroad'
     const meta = lead.metadata || {}
 
     return {

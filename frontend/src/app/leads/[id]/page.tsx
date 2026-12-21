@@ -13,7 +13,7 @@ import { openCallHippoDialer, getCallHippoDialerUrl, CallHippoLine, resolveOutbo
 import { useCallHippoLine } from '@/lib/dialer'
 import { cleanPhoneE164 } from '@/lib/phoneHelper'
 import { formatCountryBadge, inferCountryFromPhone, resolveCountryName } from '@/lib/countryHelper'
-import { getLeadServiceType } from '@/lib/leadTypeHelper'
+import { getLeadServiceType, detectSapSubProgram } from '@/lib/leadTypeHelper'
 import { canManageLeads, isCounselor, isTeamLeader, getAssignableCounselors, getAllowedOwnerIds } from '@/lib/teamHelper'
 import { formatLastCall } from '@/lib/lastCallHelper'
 import { deduplicateCallActivities } from '@/lib/callDeduplicator'
@@ -1807,7 +1807,11 @@ export default function LeadProfile() {
                 </span>
               )}
               {/* Service Track Badge */}
-              {getLeadServiceType(lead) === 'visa_process' ? (
+              {getLeadServiceType(lead) === 'sap_program' ? (
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-teal-50 text-teal-800 border-teal-200 inline-flex items-center gap-1 shadow-2xs">
+                  <span>💼 {detectSapSubProgram(lead) || 'SAP Program'} Lead</span>
+                </span>
+              ) : getLeadServiceType(lead) === 'visa_process' ? (
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-indigo-50 text-indigo-700 border-indigo-200 inline-flex items-center gap-1 shadow-2xs">
                   <span>🛂 Visa Process Lead</span>
                 </span>
@@ -2167,7 +2171,11 @@ export default function LeadProfile() {
              <div className="space-y-3 text-xs">
                 <div className="flex justify-between items-center py-1.5 border-b border-gray-100">
                    <span className="text-gray-400 font-medium">Service Track</span>
-                   {getLeadServiceType(lead) === 'visa_process' ? (
+                   {getLeadServiceType(lead) === 'sap_program' ? (
+                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200 shadow-2xs">
+                       💼 {detectSapSubProgram(lead) || 'SAP Program'} Track
+                     </span>
+                   ) : getLeadServiceType(lead) === 'visa_process' ? (
                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-2xs">
                        🛂 Visa Process Track
                      </span>

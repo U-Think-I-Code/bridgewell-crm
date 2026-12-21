@@ -9,6 +9,7 @@ import {
 import * as XLSX from 'xlsx'
 import { resolveCountryName, inferCountryFromPhone, getRegionCategory } from '@/lib/countryHelper'
 import { normalizePhone, cleanPhoneE164 } from '@/lib/phoneHelper'
+import { detectSapSubProgram, getLeadServiceType, LeadServiceType } from '@/lib/leadTypeHelper'
 
 interface Counselor {
   id: string
@@ -68,7 +69,15 @@ function formatFieldValue(val: any): string {
   return str
 }
 
-export default function CSVImportModal({ onClose, onSuccess }: { onClose: () => void, onSuccess: () => void }) {
+export default function CSVImportModal({
+  onClose,
+  onSuccess,
+  defaultServiceType
+}: {
+  onClose: () => void
+  onSuccess: () => void
+  defaultServiceType?: LeadServiceType
+}) {
   const [parsedFiles, setParsedFiles] = useState<ParsedFile[]>([])
   const [activeFileIndex, setActiveFileIndex] = useState<number>(0)
   const [isDragging, setIsDragging] = useState(false)
@@ -494,22 +503,32 @@ export default function CSVImportModal({ onClose, onSuccess }: { onClose: () => 
             }
           })
 
-          const hasVisaServiceHeader = fileHeaders.some(h => {
-            const lh = h.toLowerCase()
-            return lh.includes('visa_service') || lh.includes('visa service') || lh.includes('which visa')
+          const detectedRowService = defaultServiceType || getLeadServiceType({
+            source: rawSource,
+            course: rawCourse,
+            programme_level: rawCourse,
+            country: rawCountry,
+            phone: cleanedPhone,
+            metadata: {
+              ...rawMetadata,
+              imported_file: file?.name || '',
+              campaign_answers: campaignAnswers,
+            }
           })
-          const isTrinidadLead =
-            (file?.name || '').toLowerCase().includes('trinidad') ||
-            String(rawSource || '').toLowerCase().includes('trinidad') ||
-            cleanedPhone.startsWith('+1868')
-
-          const isVisaFile = (file?.name || '').toLowerCase().includes('visa') || 
-                             String(rawSource || '').toLowerCase().includes('visa') ||
-                             isTrinidadLead ||
-                             hasVisaServiceHeader ||
-                             campaignAnswers['SEVIS I-901 Fee Paid?'] !== undefined ||
-                             campaignAnswers['I-20 Received From US University?'] !== undefined
-          const inferredServiceType = isVisaFile ? 'visa_process' : 'study_abroad'
+          const inferredServiceType = detectedRowService
+          const detectedSapModule = inferredServiceType === 'sap_program'
+            ? (detectSapSubProgram({
+                source: rawSource,
+                course: rawCourse,
+                programme_level: rawCourse,
+                metadata: {
+                  ...rawMetadata,
+                  service_type: 'sap_program',
+                  imported_file: file?.name || '',
+                  campaign_answers: campaignAnswers,
+                }
+              }) || 'SAP Program')
+            : null
 
           // Check if lead already exists in DB or was already encountered in this multi-file batch
           const matchedExisting = (corePhone && corePhone.length >= 7 ? phoneMap.get(corePhone) : null) || 
@@ -534,6 +553,7 @@ export default function CSVImportModal({ onClose, onSuccess }: { onClose: () => 
                 ...existingMeta,
                 ...rawMetadata,
                 service_type: existingMeta.service_type || inferredServiceType,
+                ...(detectedSapModule && !existingMeta.sap_program ? { sap_program: detectedSapModule } : {}),
                 duplicate_enquiries: [newEnquiry, ...existingEnquiries],
                 last_enquiry_date: new Date().toISOString(),
                 campaign_answers: { ...(existingMeta.campaign_answers || {}), ...campaignAnswers },
@@ -568,12 +588,16 @@ export default function CSVImportModal({ onClose, onSuccess }: { onClose: () => 
               ? (phoneCountry === 'USA' && rawCountry && (rawCountry.toLowerCase().includes('canada') || rawCountry.toLowerCase() === 'ca') ? 'Canada' : phoneCountry)
               : (rawCountry ? resolveCountryName(rawCountry) : null)
 
+            const resolvedCourse = rawCourse
+              ? formatFieldValue(rawCourse)
+              : (detectedSapModule || null)
+
             const record: any = {
               name: rawName,
               phone: cleanedPhone,
               email: rawEmail || null,
-              course: rawCourse ? formatFieldValue(rawCourse) : null,
-              programme_level: rawCourse ? formatFieldValue(rawCourse) : null,
+              course: resolvedCourse,
+              programme_level: resolvedCourse,
               country: resolvedCountry,
               highest_qualification: rawQual || null,
               source: rawSource,
@@ -581,6 +605,7 @@ export default function CSVImportModal({ onClose, onSuccess }: { onClose: () => 
               metadata: {
                 ...rawMetadata,
                 service_type: inferredServiceType,
+                ...(detectedSapModule ? { sap_program: detectedSapModule } : {}),
                 campaign_answers: campaignAnswers,
                 campus_mode: rawCampus ? formatFieldValue(rawCampus) : null,
                 phone_region: phoneResult.region,

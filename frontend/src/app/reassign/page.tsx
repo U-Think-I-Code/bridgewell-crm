@@ -9,12 +9,12 @@ import {
   AlertCircle, GripVertical, Search, Filter, Sparkles, RefreshCw,
   ExternalLink, ArrowRight, ShieldAlert, CheckSquare, Square,
   Layers, ChevronDown, Check, ArrowDownUp, Globe, GraduationCap,
-  Crown, Zap, Calendar
+  Crown, Zap, Calendar, Briefcase
 } from 'lucide-react'
 import { notifyLeadAssigned } from '@/lib/notifications'
 import { formatCountryBadge, matchesCountryFilter, matchesProgrammeFilter, getLeadEffectiveCountry, getCountryFlag } from '@/lib/countryHelper'
 import { canManageLeads, isManager, isTeamLeader, getAssignableCounselors, getAllowedOwnerIds } from '@/lib/teamHelper'
-import { getLeadServiceType, getServiceBadgeInfo, ServiceTrack } from '@/lib/leadTypeHelper'
+import { getLeadServiceType, getServiceBadgeInfo, detectSapSubProgram, SAP_SUB_PROGRAMS, ServiceTrack } from '@/lib/leadTypeHelper'
 import { formatAssignedDate } from '@/lib/assignedDateHelper'
 
 interface Counselor {
@@ -146,6 +146,7 @@ export default function LeadReassignmentPage() {
 
   const studyAbroadCount = useMemo(() => leads.filter(l => getLeadServiceType(l) === 'study_abroad').length, [leads])
   const visaProcessCount = useMemo(() => leads.filter(l => getLeadServiceType(l) === 'visa_process').length, [leads])
+  const sapProgramCount = useMemo(() => leads.filter(l => getLeadServiceType(l) === 'sap_program').length, [leads])
 
   // Helper to test if a lead created_at falls inside selected date filter
   const matchesDateFilter = (createdAtStr: string | null | undefined): boolean => {
@@ -877,6 +878,24 @@ export default function LeadReassignmentPage() {
                 {visaProcessCount}
               </span>
             </button>
+
+            <button
+              onClick={() => setServiceTrack('sap_program')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                serviceTrack === 'sap_program'
+                  ? 'bg-teal-700 text-white shadow-xs font-bold'
+                  : 'text-teal-800 hover:bg-white/80'
+              }`}
+              title="Show SAP Programs Leads (SAP FICO, SAP HANA, S/4HANA)"
+            >
+              <Briefcase size={13} className={serviceTrack === 'sap_program' ? 'text-white' : 'text-teal-700'} />
+              <span>💼 SAP Programs</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                serviceTrack === 'sap_program' ? 'bg-white text-teal-800' : 'bg-teal-100 text-teal-800'
+              }`}>
+                {sapProgramCount}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -961,10 +980,13 @@ export default function LeadReassignmentPage() {
                 onChange={e => setSelectedProgramme(e.target.value)}
                 className="bg-transparent font-semibold text-purple-900 outline-none cursor-pointer"
               >
-                <option value="all">🎓 All Degrees</option>
+                <option value="all">🎓 All Programs</option>
                 <option value="Master">🎓 Master</option>
                 <option value="Bachelor">🎓 Bachelor</option>
                 <option value="Doctorate">🎓 Doctorate</option>
+                {SAP_SUB_PROGRAMS.map(mod => (
+                  <option key={mod} value={mod}>💼 {mod}</option>
+                ))}
               </select>
             </div>
 
@@ -1506,7 +1528,7 @@ export default function LeadReassignmentPage() {
         <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
           <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border ${sInfo.badgeClass}`}>
             <span>{sInfo.icon}</span>
-            <span>{sInfo.label}</span>
+            <span>{sType === 'sap_program' ? (detectSapSubProgram(lead) || sInfo.label) : sInfo.label}</span>
           </span>
           {lead.country && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs">
