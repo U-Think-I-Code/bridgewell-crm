@@ -47,7 +47,7 @@ export default function AnalyticsPage() {
       .then(res => {
         if (res?.newlyInserted > 0 || res?.updatedExisting > 0) fetchAllData()
       })
-      .catch(() => {})
+      .catch(() => { })
     fetchAllData()
 
     // Realtime listeners
@@ -121,7 +121,7 @@ export default function AnalyticsPage() {
     setRefreshing(true)
     try {
       await fetch('/api/callhippo/sync?force=1')
-    } catch {}
+    } catch { }
     await fetchAllData()
     setTimeout(() => setRefreshing(false), 600)
   }
@@ -394,11 +394,10 @@ export default function AnalyticsPage() {
               <button
                 key={key}
                 onClick={() => setTimeRange(key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  timeRange === key
-                    ? 'bg-white text-gray-900 shadow-xs'
-                    : 'text-gray-500 hover:text-gray-900'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${timeRange === key
+                  ? 'bg-white text-gray-900 shadow-xs'
+                  : 'text-gray-500 hover:text-gray-900'
+                  }`}
               >
                 {label}
               </button>
@@ -435,9 +434,8 @@ export default function AnalyticsPage() {
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-bold text-gray-900">{kpis.total}</span>
             {timeRange !== 'all' && kpis.prevTotal > 0 && (
-              <span className={`inline-flex items-center text-[10px] font-bold ${
-                kpis.growthRate >= 0 ? 'text-emerald-600' : 'text-red-600'
-              }`}>
+              <span className={`inline-flex items-center text-[10px] font-bold ${kpis.growthRate >= 0 ? 'text-emerald-600' : 'text-red-600'
+                }`}>
                 {kpis.growthRate >= 0 ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />}
                 {Math.abs(kpis.growthRate)}%
               </span>

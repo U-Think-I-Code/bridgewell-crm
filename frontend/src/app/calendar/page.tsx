@@ -444,8 +444,8 @@ export default function CalendarPage() {
                   key={mode}
                   onClick={() => setViewMode(mode)}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${viewMode === mode
-                      ? 'bg-white text-gray-900 shadow-xs'
-                      : 'text-gray-500 hover:text-gray-900'
+                    ? 'bg-white text-gray-900 shadow-xs'
+                    : 'text-gray-500 hover:text-gray-900'
                     }`}
                 >
                   <Icon size={13} />
@@ -571,8 +571,8 @@ export default function CalendarPage() {
                 key={pKey}
                 onClick={() => setSelectedPriority(pKey)}
                 className={`px-2.5 py-1 rounded-lg font-medium transition-all ${selectedPriority === pKey
-                    ? 'bg-white text-gray-900 font-bold shadow-xs'
-                    : 'text-gray-500 hover:text-gray-900'
+                  ? 'bg-white text-gray-900 font-bold shadow-xs'
+                  : 'text-gray-500 hover:text-gray-900'
                   }`}
               >
                 {pLabel}
@@ -632,22 +632,22 @@ export default function CalendarPage() {
                       }
                     }}
                     className={`p-2 min-h-[110px] transition-colors relative flex flex-col group cursor-pointer ${!cell.isCurrentMonth
-                        ? 'bg-gray-50/40 text-gray-300'
-                        : isSelectedCell
-                          ? 'bg-blue-50/20'
-                          : 'bg-white hover:bg-gray-50/60'
+                      ? 'bg-gray-50/40 text-gray-300'
+                      : isSelectedCell
+                        ? 'bg-blue-50/20'
+                        : 'bg-white hover:bg-gray-50/60'
                       }`}
                   >
                     {/* Date Header */}
                     <div className="flex items-center justify-between mb-1.5">
                       <span
                         className={`text-xs font-bold w-6 h-6 flex items-center justify-center rounded-full transition-all ${isTodayCell
-                            ? 'bg-black text-white shadow-xs'
-                            : isSelectedCell
-                              ? 'bg-blue-600 text-white'
-                              : cell.isCurrentMonth
-                                ? 'text-gray-800'
-                                : 'text-gray-300'
+                          ? 'bg-black text-white shadow-xs'
+                          : isSelectedCell
+                            ? 'bg-blue-600 text-white'
+                            : cell.isCurrentMonth
+                              ? 'text-gray-800'
+                              : 'text-gray-300'
                           }`}
                       >
                         {cell.date.getDate()}
@@ -684,10 +684,10 @@ export default function CalendarPage() {
                               setActiveLead(lead)
                             }}
                             className={`p-1.5 rounded-lg border text-[11px] font-medium transition-all hover:scale-[1.02] cursor-pointer shadow-2xs flex items-center justify-between gap-1 ${isLeadOverdue
-                                ? 'bg-rose-50 border-rose-200 text-rose-900 hover:bg-rose-100'
-                                : lead.priority === 'Hot'
-                                  ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
-                                  : 'bg-white border-gray-200 text-gray-800 hover:border-gray-400'
+                              ? 'bg-rose-50 border-rose-200 text-rose-900 hover:bg-rose-100'
+                              : lead.priority === 'Hot'
+                                ? 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+                                : 'bg-white border-gray-200 text-gray-800 hover:border-gray-400'
                               }`}
                           >
                             <div className="truncate flex items-center gap-1 min-w-0">
@@ -782,10 +782,10 @@ export default function CalendarPage() {
                             key={lead.id}
                             onClick={() => setActiveLead(lead)}
                             className={`p-3 rounded-xl border text-xs transition-all hover:shadow-md cursor-pointer ${isLeadOverdue
-                                ? 'bg-rose-50/60 border-rose-200'
-                                : lead.priority === 'Hot'
-                                  ? 'bg-amber-50/60 border-amber-200'
-                                  : 'bg-white border-gray-200 hover:border-gray-400'
+                              ? 'bg-rose-50/60 border-rose-200'
+                              : lead.priority === 'Hot'
+                                ? 'bg-amber-50/60 border-amber-200'
+                                : 'bg-white border-gray-200 hover:border-gray-400'
                               }`}
                           >
                             <div className="flex items-center justify-between mb-1.5">
@@ -804,10 +804,10 @@ export default function CalendarPage() {
                               {lead.priority && (
                                 <span
                                   className={`font-bold px-1.5 py-0.2 rounded-md ${lead.priority === 'Hot'
-                                      ? 'text-rose-700 bg-rose-100'
-                                      : lead.priority === 'Warm'
-                                        ? 'text-amber-700 bg-amber-100'
-                                        : 'text-blue-700 bg-blue-100'
+                                    ? 'text-rose-700 bg-rose-100'
+                                    : lead.priority === 'Warm'
+                                      ? 'text-amber-700 bg-amber-100'
+                                      : 'text-blue-700 bg-blue-100'
                                     }`}
                                 >
                                   {lead.priority}
@@ -894,15 +894,15 @@ export default function CalendarPage() {
                     <div
                       key={lead.id}
                       className={`bg-white border rounded-2xl p-5 shadow-sm transition-all hover:shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isLeadOverdue
-                          ? 'border-rose-200 ring-1 ring-rose-500/10 bg-rose-50/10'
-                          : 'border-gray-200'
+                        ? 'border-rose-200 ring-1 ring-rose-500/10 bg-rose-50/10'
+                        : 'border-gray-200'
                         }`}
                     >
                       <div className="flex items-start gap-4">
                         <div
                           className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center shrink-0 border ${isLeadOverdue
-                              ? 'bg-rose-50 border-rose-200 text-rose-700'
-                              : 'bg-gray-50 border-gray-200 text-gray-900'
+                            ? 'bg-rose-50 border-rose-200 text-rose-700'
+                            : 'bg-gray-50 border-gray-200 text-gray-900'
                             }`}
                         >
                           <Clock size={16} />
@@ -920,8 +920,8 @@ export default function CalendarPage() {
                             {lead.priority && (
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${lead.priority === 'Hot'
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : 'bg-blue-100 text-blue-800'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-blue-100 text-blue-800'
                                   }`}
                               >
                                 {lead.priority}
@@ -1023,8 +1023,8 @@ export default function CalendarPage() {
               <div className="p-6 overflow-y-auto space-y-6 flex-1">
                 {/* Scheduled Follow-up Badge */}
                 <div className={`p-4 rounded-xl border ${isPast(activeLead.next_follow_up)
-                    ? 'bg-rose-50 border-rose-200'
-                    : 'bg-blue-50 border-blue-200'
+                  ? 'bg-rose-50 border-rose-200'
+                  : 'bg-blue-50 border-blue-200'
                   }`}>
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs font-semibold text-gray-700 flex items-center gap-1.5">

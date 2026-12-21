@@ -24,7 +24,7 @@ export default function Sidebar() {
     if (!user) return
     const runBgSync = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      fetch('/api/callhippo/sync').catch(() => {})
+      fetch('/api/callhippo/sync').catch(() => { })
     }
     runBgSync()
     const timer = setInterval(runBgSync, 45000)
@@ -156,8 +156,7 @@ export default function Sidebar() {
             <button
               type="button"
               onClick={() => updateLineConfig({ activeLine: 'uk' })}
-              className={`py-1 px-1 rounded-md text-[10px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                lineConfig.activeLine === 'uk'
+              className={`py-1 px-1 rounded-md text-[10px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${lineConfig.activeLine === 'uk'
                   ? 'bg-white text-blue-700 shadow-2xs font-bold border border-blue-200'
                   : 'text-gray-600 hover:text-gray-900'
                 }`}
@@ -168,8 +167,7 @@ export default function Sidebar() {
             <button
               type="button"
               onClick={() => updateLineConfig({ activeLine: 'usa' })}
-              className={`py-1 px-1 rounded-md text-[10px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                lineConfig.activeLine === 'usa'
+              className={`py-1 px-1 rounded-md text-[10px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${lineConfig.activeLine === 'usa'
                   ? 'bg-white text-emerald-700 shadow-2xs font-bold border border-emerald-200'
                   : 'text-gray-600 hover:text-gray-900'
                 }`}
@@ -180,8 +178,7 @@ export default function Sidebar() {
             <button
               type="button"
               onClick={() => updateLineConfig({ activeLine: 'auto' })}
-              className={`py-1 px-1 rounded-md text-[10px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${
-                lineConfig.activeLine === 'auto'
+              className={`py-1 px-1 rounded-md text-[10px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${lineConfig.activeLine === 'auto'
                   ? 'bg-white text-purple-700 shadow-2xs font-bold border border-purple-200'
                   : 'text-gray-600 hover:text-gray-900'
                 }`}

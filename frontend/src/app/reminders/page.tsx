@@ -271,9 +271,8 @@ export default function RemindersPage() {
         lead: selectedLeadForCall.id,
         user_id: user?.id,
         type: 'note',
-        text: `Follow-up Reminder note (${callOutcome}).${
-          callNote ? ` Notes: ${callNote}` : ''
-        }`,
+        text: `Follow-up Reminder note (${callOutcome}).${callNote ? ` Notes: ${callNote}` : ''
+          }`,
         time: new Date().toISOString(),
       },
     ])
@@ -359,11 +358,10 @@ export default function RemindersPage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4 pt-4 border-t border-gray-100">
           <button
             onClick={() => setActiveTab('overdue')}
-            className={`p-3 rounded-xl border text-left transition-all ${
-              activeTab === 'overdue'
-                ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-500/10'
-                : 'bg-white border-gray-200 hover:border-gray-300'
-            }`}
+            className={`p-3 rounded-xl border text-left transition-all ${activeTab === 'overdue'
+              ? 'bg-rose-50 border-rose-300 ring-2 ring-rose-500/10'
+              : 'bg-white border-gray-200 hover:border-gray-300'
+              }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700">
@@ -378,11 +376,10 @@ export default function RemindersPage() {
 
           <button
             onClick={() => setActiveTab('due_soon')}
-            className={`p-3 rounded-xl border text-left transition-all ${
-              activeTab === 'due_soon'
-                ? 'bg-amber-50 border-amber-300 ring-2 ring-amber-500/10'
-                : 'bg-white border-gray-200 hover:border-gray-300'
-            }`}
+            className={`p-3 rounded-xl border text-left transition-all ${activeTab === 'due_soon'
+              ? 'bg-amber-50 border-amber-300 ring-2 ring-amber-500/10'
+              : 'bg-white border-gray-200 hover:border-gray-300'
+              }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
@@ -397,11 +394,10 @@ export default function RemindersPage() {
 
           <button
             onClick={() => setActiveTab('today')}
-            className={`p-3 rounded-xl border text-left transition-all ${
-              activeTab === 'today'
-                ? 'bg-blue-50 border-blue-300 ring-2 ring-blue-500/10'
-                : 'bg-white border-gray-200 hover:border-gray-300'
-            }`}
+            className={`p-3 rounded-xl border text-left transition-all ${activeTab === 'today'
+              ? 'bg-blue-50 border-blue-300 ring-2 ring-blue-500/10'
+              : 'bg-white border-gray-200 hover:border-gray-300'
+              }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
@@ -416,11 +412,10 @@ export default function RemindersPage() {
 
           <button
             onClick={() => setActiveTab('unscheduled')}
-            className={`p-3 rounded-xl border text-left transition-all ${
-              activeTab === 'unscheduled'
-                ? 'bg-gray-100 border-gray-400 ring-2 ring-gray-500/10'
-                : 'bg-white border-gray-200 hover:border-gray-300'
-            }`}
+            className={`p-3 rounded-xl border text-left transition-all ${activeTab === 'unscheduled'
+              ? 'bg-gray-100 border-gray-400 ring-2 ring-gray-500/10'
+              : 'bg-white border-gray-200 hover:border-gray-300'
+              }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
@@ -469,11 +464,10 @@ export default function RemindersPage() {
                 <button
                   key={tKey}
                   onClick={() => setActiveTab(tKey)}
-                  className={`px-3 py-1 rounded-lg font-medium transition-all ${
-                    activeTab === tKey
-                      ? 'bg-white text-gray-900 font-bold shadow-xs'
-                      : 'text-gray-500 hover:text-gray-900'
-                  }`}
+                  className={`px-3 py-1 rounded-lg font-medium transition-all ${activeTab === tKey
+                    ? 'bg-white text-gray-900 font-bold shadow-xs'
+                    : 'text-gray-500 hover:text-gray-900'
+                    }`}
                 >
                   {tLabel}
                 </button>
@@ -506,10 +500,10 @@ export default function RemindersPage() {
               {activeTab === 'overdue'
                 ? 'No Overdue Follow-ups! 🎉'
                 : activeTab === 'due_soon'
-                ? 'No Calls Due in the Next 30 Minutes'
-                : activeTab === 'today'
-                ? 'No Remaining Calls Scheduled Today'
-                : 'All Leads Have Follow-ups Scheduled'}
+                  ? 'No Calls Due in the Next 30 Minutes'
+                  : activeTab === 'today'
+                    ? 'No Remaining Calls Scheduled Today'
+                    : 'All Leads Have Follow-ups Scheduled'}
             </h3>
             <p className="text-xs text-gray-500 mt-1">
               Your calling queue is clear. New reminders will sound and pop up automatically when due.
@@ -527,25 +521,23 @@ export default function RemindersPage() {
             return (
               <div
                 key={lead.id}
-                className={`bg-white border rounded-2xl p-5 shadow-sm transition-all hover:shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
-                  isLeadOverdue
-                    ? 'border-rose-200 ring-1 ring-rose-500/10 bg-rose-50/15'
-                    : isDueSoon
+                className={`bg-white border rounded-2xl p-5 shadow-sm transition-all hover:shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${isLeadOverdue
+                  ? 'border-rose-200 ring-1 ring-rose-500/10 bg-rose-50/15'
+                  : isDueSoon
                     ? 'border-amber-200 ring-1 ring-amber-500/10 bg-amber-50/15'
                     : 'border-gray-200'
-                }`}
+                  }`}
               >
                 {/* Lead Summary */}
                 <div className="flex items-start gap-4">
                   {/* Status Indicator Icon */}
                   <div
-                    className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
-                      isLeadOverdue
-                        ? 'bg-rose-50 border-rose-200 text-rose-700'
-                        : isDueSoon
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${isLeadOverdue
+                      ? 'bg-rose-50 border-rose-200 text-rose-700'
+                      : isDueSoon
                         ? 'bg-amber-50 border-amber-200 text-amber-700'
                         : 'bg-gray-50 border-gray-200 text-gray-700'
-                    }`}
+                      }`}
                   >
                     {isLeadOverdue ? (
                       <AlarmClock size={20} className="animate-pulse" />
@@ -560,28 +552,26 @@ export default function RemindersPage() {
 
                       {/* Overdue/Status pill */}
                       <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          isLeadOverdue
-                            ? 'bg-rose-100 text-rose-800'
-                            : isDueSoon
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isLeadOverdue
+                          ? 'bg-rose-100 text-rose-800'
+                          : isDueSoon
                             ? 'bg-amber-100 text-amber-800'
                             : 'bg-blue-100 text-blue-800'
-                        }`}
+                          }`}
                       >
                         {statusInfo.label}
                       </span>
 
                       {lead.priority && (
                         <span
-                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md ${
-                            lead.priority === 'Hot'
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                              : lead.priority === 'Warm'
+                          className={`text-[9px] font-bold px-1.5 py-0.2 rounded-md ${lead.priority === 'Hot'
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : lead.priority === 'Warm'
                               ? 'bg-amber-50 text-amber-800 border border-amber-200'
                               : lead.priority === 'Cold'
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : 'bg-gray-100 text-gray-700'
-                          }`}
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : 'bg-gray-100 text-gray-700'
+                            }`}
                         >
                           {lead.priority === 'Hot' ? '🔥 Hot' : lead.priority === 'Warm' ? '☀️ Warm' : lead.priority === 'Cold' ? '❄️ Cold' : lead.priority}
                         </span>
@@ -766,11 +756,10 @@ export default function RemindersPage() {
                       type="button"
                       key={outcomeKey}
                       onClick={() => handleOutcomeChange(outcomeKey)}
-                      className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition-all ${
-                        callOutcome === outcomeKey
-                          ? 'border-black bg-black text-white shadow-xs'
-                          : 'border-gray-200 bg-white text-gray-800 hover:bg-gray-50'
-                      }`}
+                      className={`p-2.5 rounded-xl border text-xs font-semibold text-left transition-all ${callOutcome === outcomeKey
+                        ? 'border-black bg-black text-white shadow-xs'
+                        : 'border-gray-200 bg-white text-gray-800 hover:bg-gray-50'
+                        }`}
                     >
                       {outcomeLabel}
                     </button>
