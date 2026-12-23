@@ -716,6 +716,9 @@ export function matchesProgrammeFilter(
   if (filter === 'SAP S/4HANA') {
     return /\b(s\/4\s*hana|s4\s*hana|s\/4hana|s4hana|sap\s*s4)\b/i.test(combined)
   }
+  if (filter === 'SAP PM') {
+    return /\b(sap[\s_-]*pm|sap[\s_-]*project[\s_-]*management)\b/i.test(combined)
+  }
 
   return combined.includes(filter.toLowerCase())
 }

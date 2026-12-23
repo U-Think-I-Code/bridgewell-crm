@@ -13,6 +13,7 @@ export const SAP_SUB_PROGRAMS = [
   'SAP FICO',
   'SAP HANA',
   'SAP S/4HANA',
+  'SAP PM',
   'SAP MM',
   'SAP SD',
   'SAP ABAP',
@@ -29,6 +30,7 @@ const SAP_MODULE_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'SAP FICO', regex: /\b(sap[\s_-]*fico|fico|fi[\s/-]*co)\b/i },
   { label: 'SAP S/4HANA', regex: /\b(s\/4\s*hana|s4\s*hana|s\/4hana|s4hana|sap\s*s4)\b/i },
   { label: 'SAP HANA', regex: /\b(sap[\s_-]*hana|hana)\b/i },
+  { label: 'SAP PM', regex: /\b(sap[\s_-]*pm|sap[\s_-]*project[\s_-]*management)\b/i },
   { label: 'SAP MM', regex: /\b(sap[\s_-]*mm|materials?\s*management)\b/i },
   { label: 'SAP SD', regex: /\b(sap[\s_-]*sd|sales\s*(and|&)\s*distribution)\b/i },
   { label: 'SAP ABAP', regex: /\b(sap[\s_-]*abap|abap)\b/i },
@@ -88,7 +90,7 @@ export function detectSapSubProgram(lead: {
   if (!lead) return null
   const meta = (lead.metadata && typeof lead.metadata === 'object') ? lead.metadata : {}
 
-  if (typeof meta.sap_program === 'string' && meta.sap_program.trim()) {
+  if (typeof meta.sap_program === 'string' && meta.sap_program.trim() && meta.sap_program.trim() !== 'SAP Program') {
     return meta.sap_program.trim()
   }
 

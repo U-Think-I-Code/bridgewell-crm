@@ -989,10 +989,11 @@ function LeadsContent({ mode = 'standard' }: { mode?: 'standard' | 'sap' }) {
     visaProcessCount,
     sapFicoCount,
     sapHanaCount,
-    sapS4HanaCount
+    sapS4HanaCount,
+    sapPmCount
   } = useMemo(() => {
     let hot = 0, warm = 0, cold = 0, unset = 0, study = 0, visa = 0
-    let fico = 0, hana = 0, s4 = 0
+    let fico = 0, hana = 0, s4 = 0, pm = 0
     for (let i = 0; i < counselorScopedPool.length; i++) {
       const l = counselorScopedPool[i]
       if (l.priority === 'Hot') hot++
@@ -1009,6 +1010,7 @@ function LeadsContent({ mode = 'standard' }: { mode?: 'standard' | 'sap' }) {
         if (sub === 'SAP FICO') fico++
         else if (sub === 'SAP HANA') hana++
         else if (sub === 'SAP S/4HANA') s4++
+        else if (sub === 'SAP PM') pm++
       }
     }
     return {
@@ -1020,7 +1022,8 @@ function LeadsContent({ mode = 'standard' }: { mode?: 'standard' | 'sap' }) {
       visaProcessCount: visa,
       sapFicoCount: fico,
       sapHanaCount: hana,
-      sapS4HanaCount: s4
+      sapS4HanaCount: s4,
+      sapPmCount: pm
     }
   }, [counselorScopedPool, isSapMode])
 
@@ -1451,6 +1454,26 @@ function LeadsContent({ mode = 'standard' }: { mode?: 'standard' | 'sap' }) {
                 <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
                   selectedProgramme === 'SAP S/4HANA' ? 'bg-white text-teal-800' : 'bg-teal-100 text-teal-800'
                 }`}>{sapS4HanaCount}</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  startTransition(() => {
+                    setSelectedProgramme('SAP PM')
+                    setDisplayLimit(100)
+                  })
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  selectedProgramme === 'SAP PM'
+                    ? 'bg-teal-700 text-white shadow-xs font-bold'
+                    : 'text-teal-800 hover:bg-white/80'
+                }`}
+                title="Filter SAP PM (Project Management) leads only"
+              >
+                <span>SAP PM</span>
+                <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
+                  selectedProgramme === 'SAP PM' ? 'bg-white text-teal-800' : 'bg-teal-100 text-teal-800'
+                }`}>{sapPmCount}</span>
               </button>
             </div>
           ) : (
